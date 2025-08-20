@@ -62,11 +62,24 @@ class ACF_Schema_Mapper_Field_Mapper {
         
         foreach ($field_mappings as $field_key => $mapping_config) {
             $field_value = get_field($field_key, $post_id);
+            $use_fallback = false;
+            
+            // Check if primary field is empty and fallback is available
+            if (($field_value === false || $field_value === null || $field_value === '') && 
+                !empty($mapping_config['fallback_field'])) {
+                $field_value = get_field($mapping_config['fallback_field'], $post_id);
+                $use_fallback = true;
+            }
             
             if ($field_value !== false && $field_value !== null && $field_value !== '') {
+                // Use fallback field config if we're using fallback, otherwise use original config
+                $transform_config = $use_fallback && !empty($mapping_config['fallback_transform']) 
+                    ? array_merge($mapping_config, $mapping_config['fallback_transform'])
+                    : $mapping_config;
+                
                 $mapped_value = $this->transform_field_value(
                     $field_value,
-                    $mapping_config,
+                    $transform_config,
                     $post_id
                 );
                 
@@ -606,9 +619,13 @@ class ACF_Schema_Mapper_Field_Mapper {
                 case 'url':
                     $transformed[] = get_term_link($term_obj);
                     break;
+                case '@id':
+                    $transformed[] = get_term_link($term_obj) . '#term';
+                    break;
                 case 'object':
                     $transformed[] = array(
                         '@type' => 'Thing',
+                        '@id' => get_term_link($term_obj) . '#term',
                         'name' => $term_obj->name,
                         'url' => get_term_link($term_obj),
                         'description' => $term_obj->description

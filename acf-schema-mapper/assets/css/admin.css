@@ -82,12 +82,113 @@
 
 .asf-cpt-actions {
     display: flex;
-    gap: 10px;
+    gap: 4px; /* Even smaller gap for three buttons */
     margin-top: 15px;
+    flex-wrap: wrap; /* Allow wrapping if needed */
 }
 
 .asf-cpt-actions .button {
     flex: 1;
+    min-width: 0; /* Allow buttons to shrink */
+    font-size: 11px; /* Smaller font for better fit */
+    padding: 5px 6px; /* Smaller padding */
+    white-space: nowrap; /* Prevent text wrapping */
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Responsive: Stack buttons on very narrow containers */
+@media (max-width: 1200px) {
+    .asf-cpt-actions {
+        flex-direction: column;
+    }
+    
+    .asf-cpt-actions .button {
+        font-size: 13px;
+        padding: 8px 12px;
+    }
+}
+
+/* Clear Mapping button - danger styling with high specificity */
+.asf-cpt-actions .button.asf-clear-mapping,
+.asf-cpt-actions .button.asf-clear-mapping:visited {
+    background-color: #dc3545 !important;
+    border-color: #dc3545 !important;
+    color: white !important;
+    box-shadow: none !important;
+}
+
+.asf-cpt-actions .button.asf-clear-mapping:hover,
+.asf-cpt-actions .button.asf-clear-mapping:active {
+    background-color: #c82333 !important;
+    border-color: #bd2130 !important;
+    color: white !important;
+}
+
+.asf-cpt-actions .button.asf-clear-mapping:focus {
+    background-color: #dc3545 !important;
+    border-color: #dc3545 !important;
+    color: white !important;
+    box-shadow: 0 0 0 2px rgba(220, 53, 69, 0.5) !important;
+}
+
+/* Filtered CPTs Info */
+.asf-filtered-info {
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    padding: 15px;
+    margin: 15px 0;
+}
+
+.asf-filtered-info p {
+    margin: 0 0 10px 0;
+}
+
+.asf-filtered-info p:last-child {
+    margin-bottom: 0;
+}
+
+.asf-filtered-list {
+    max-height: 200px;
+    overflow-y: auto;
+    margin: 10px 0;
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    padding: 10px;
+}
+
+.asf-filtered-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 0;
+    border-bottom: 1px solid #eee;
+}
+
+.asf-filtered-item:last-child {
+    border-bottom: none;
+}
+
+.asf-filtered-item strong {
+    min-width: 150px;
+    flex-shrink: 0;
+}
+
+.asf-filtered-item code {
+    background: #f1f1f1;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    min-width: 120px;
+    flex-shrink: 0;
+}
+
+.asf-filter-reason {
+    color: #666;
+    font-style: italic;
+    font-size: 13px;
 }
 
 /* Sidebar Widgets */
@@ -684,6 +785,20 @@
     border: 1px solid #ddd;
     border-radius: 4px;
     background: #fff;
+}
+
+/* Fallback field styling */
+.asf-control-row .asf-fallback-select {
+    border-color: #0073aa;
+    background: #f0f8ff;
+}
+
+.asf-control-row small.description {
+    display: block;
+    margin-top: 5px;
+    font-style: italic;
+    color: #666;
+    font-size: 12px;
 }
 
 .asf-custom-property {

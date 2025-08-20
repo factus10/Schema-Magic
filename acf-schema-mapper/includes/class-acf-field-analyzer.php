@@ -98,10 +98,10 @@ class ACF_Schema_Mapper_ACF_Field_Analyzer {
      */
     public function analyze_single_field($field, $schema_properties) {
         $analysis = array(
-            'field_key' => $field['key'],
-            'field_name' => $field['name'],
-            'field_label' => $field['label'],
-            'field_type' => $field['type'],
+            'field_key' => isset($field['key']) ? $field['key'] : '',
+            'field_name' => is_array($field['name']) ? '' : $field['name'],
+            'field_label' => is_array($field['label']) ? '' : $field['label'],
+            'field_type' => isset($field['type']) ? $field['type'] : '',
             'required' => !empty($field['required']),
             'suggestions' => array(),
             'compatibility_score' => 0,
@@ -128,8 +128,8 @@ class ACF_Schema_Mapper_ACF_Field_Analyzer {
      */
     private function get_property_suggestions($field, $schema_properties) {
         $suggestions = array();
-        $field_name = strtolower($field['name']);
-        $field_label = strtolower($field['label']);
+        $field_name = strtolower(is_array($field['name']) ? '' : $field['name']);
+        $field_label = strtolower(is_array($field['label']) ? '' : $field['label']);
         $field_type = $field['type'];
         
         foreach ($schema_properties as $property_name => $property_data) {
@@ -164,11 +164,11 @@ class ACF_Schema_Mapper_ACF_Field_Analyzer {
      */
     private function calculate_mapping_confidence($field, $property_name, $property_data) {
         $confidence = 0;
-        $field_name = strtolower($field['name']);
-        $field_label = strtolower($field['label']);
+        $field_name = strtolower(is_array($field['name']) ? '' : $field['name']);
+        $field_label = strtolower(is_array($field['label']) ? '' : $field['label']);
         $field_type = $field['type'];
         $property_name_lower = strtolower($property_name);
-        $property_label_lower = strtolower($property_data['label']);
+        $property_label_lower = strtolower(is_array($property_data['label']) ? '' : $property_data['label']);
         
         // 1. Exact name match (highest confidence)
         if ($field_name === $property_name_lower) {
@@ -356,8 +356,8 @@ class ACF_Schema_Mapper_ACF_Field_Analyzer {
      */
     private function get_match_reasons($field, $property_name, $property_data, $confidence) {
         $reasons = array();
-        $field_name = strtolower($field['name']);
-        $field_label = strtolower($field['label']);
+        $field_name = strtolower(is_array($field['name']) ? '' : $field['name']);
+        $field_label = strtolower(is_array($field['label']) ? '' : $field['label']);
         $field_type = $field['type'];
         $property_name_lower = strtolower($property_name);
         

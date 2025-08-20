@@ -1,13 +1,13 @@
 <?php
 /**
- * Plugin Name: ACF Schema Mapper
- * Plugin URI: https://github.com/your-repo/acf-schema-mapper
+ * Plugin Name: Schema Magic
+ * Plugin URI: https://github.com/factus10/Schema-Magic
  * Description: Automatically adds schema.org structured data to custom post types using Advanced Custom Fields (ACF) field mappings, with dynamic discovery of both CPTs and schema.org types.
  * Version: 1.0.0
- * Author: Your Name
- * Author URI: https://yourwebsite.com
- * License: GPL v2 or later
- * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Author: David Anderson
+ * Author URI: https://github.com/factus10
+ * License: GPL-3.0
+ * License URI: https://www.gnu.org/licenses/gpl-3.0.html
  * Text Domain: acf-schema-mapper
  * Domain Path: /languages
  * Requires at least: 5.8
@@ -201,6 +201,9 @@ class ACF_Schema_Mapper {
         // Set default options
         $this->set_default_options();
         
+        // Load initial schema definitions
+        $this->load_initial_definitions();
+        
         // Schedule cron job for schema.org updates
         if (!wp_next_scheduled('acf_schema_mapper_update_definitions')) {
             wp_schedule_event(time(), 'weekly', 'acf_schema_mapper_update_definitions');
@@ -247,6 +250,20 @@ class ACF_Schema_Mapper {
                 'debug_mode' => false
             ));
         }
+    }
+    
+    /**
+     * Load initial schema definitions
+     */
+    private function load_initial_definitions() {
+        // Include the discoverer class
+        if (!class_exists('ACF_Schema_Mapper_Schema_Org_Discoverer')) {
+            require_once ACF_SCHEMA_MAPPER_INCLUDES_DIR . 'class-schema-org-discoverer.php';
+        }
+        
+        // Try to load definitions
+        $discoverer = ACF_Schema_Mapper_Schema_Org_Discoverer::instance();
+        $discoverer->update_definitions();
     }
 }
 

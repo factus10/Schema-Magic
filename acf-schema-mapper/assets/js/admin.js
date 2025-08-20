@@ -17,7 +17,13 @@
             $(document).on('click', '.asf-create-mapping', this.openMappingModal);
             $(document).on('click', '.asf-edit-mapping', this.openMappingModal);
             $(document).on('click', '.asf-test-schema', this.testSchema);
+            $(document).on('click', '.asf-clear-mapping', this.clearMapping);
             $(document).on('click', '.asf-update-schema-definitions', this.updateDefinitions);
+            $(document).on('click', '.asf-clear-cache', this.clearCache);
+            $(document).on('click', '.asf-test-fallback', this.testFallback);
+            $(document).on('click', '.asf-test-api', this.testApi);
+            $(document).on('click', '.asf-test-inheritance', this.testInheritance);
+            $(document).on('click', '.asf-toggle-filtered', this.toggleFilteredCPTs);
             
             // Modal events
             $(document).on('click', '.asf-modal-close', this.closeModal);
@@ -58,7 +64,7 @@
         
         loadMappingInterface: function(postType, isEdit) {
             var data = {
-                action: 'acf_schema_mapper_get_cpt_suggestions',
+                action: isEdit ? 'acf_schema_mapper_get_existing_mapping' : 'acf_schema_mapper_get_cpt_suggestions',
                 post_type: postType,
                 nonce: acfSchemaMapper.nonce
             };
@@ -76,36 +82,51 @@
                 });
         },
         
-        renderMappingInterface: function(postType, suggestions, isEdit) {
+        renderMappingInterface: function(postType, data, isEdit) {
             var html = '<div class="asf-mapping-interface">';
             
             // Step 1: Schema Type Selection
             html += '<div class="asf-step asf-step-1">';
             html += '<h3><span class="asf-step-number">1</span> ' + acfSchemaMapper.strings.selectSchemaType + '</h3>';
             
-            // Top suggestions
-            if (suggestions && suggestions.length > 0) {
-                html += '<h4>' + acfSchemaMapper.strings.topSuggestions + '</h4>';
-                html += '<div class="asf-suggestions">';
-                
-                suggestions.slice(0, 3).forEach(function(suggestion, index) {
-                    var confidenceClass = AcfSchemaMapper.getConfidenceClass(suggestion.confidence);
-                    var selected = index === 0 ? ' selected' : '';
-                    
-                    html += '<div class="asf-suggestion' + selected + '" data-type="' + suggestion.type + '">';
-                    html += '<div class="asf-suggestion-header">';
-                    html += '<span class="asf-suggestion-title">' + suggestion.label + '</span>';
-                    html += '<span class="asf-confidence ' + confidenceClass + '">' + Math.round(suggestion.confidence) + '%</span>';
-                    html += '</div>';
-                    html += '<div class="asf-suggestion-description">' + suggestion.description + '</div>';
-                    html += '<div class="asf-suggestion-reason">' + acfSchemaMapper.strings.reason + ': ' + suggestion.reason + '</div>';
-                    html += '</div>';
-                });
-                
+            if (isEdit && data.existing_mapping) {
+                // For editing, show the current schema type
+                html += '<div class="asf-current-mapping">';
+                html += '<h4>' + acfSchemaMapper.strings.currentMapping + '</h4>';
+                html += '<div class="asf-suggestion selected" data-type="' + data.schema_type + '">';
+                html += '<div class="asf-suggestion-header">';
+                html += '<span class="asf-suggestion-title">' + data.schema_details.label + '</span>';
+                html += '<span class="asf-current-badge">' + acfSchemaMapper.strings.current + '</span>';
                 html += '</div>';
-                
-                // "Or" separator
-                html += '<div class="asf-separator"><span>' + acfSchemaMapper.strings.or + '</span></div>';
+                html += '<div class="asf-suggestion-description">' + data.schema_details.description + '</div>';
+                html += '</div>';
+                html += '</div>';
+            } else {
+                // For creating new mappings, show suggestions
+                var suggestions = data;
+                if (suggestions && suggestions.length > 0) {
+                    html += '<h4>' + acfSchemaMapper.strings.topSuggestions + '</h4>';
+                    html += '<div class="asf-suggestions">';
+                    
+                    suggestions.slice(0, 3).forEach(function(suggestion, index) {
+                        var confidenceClass = AcfSchemaMapper.getConfidenceClass(suggestion.confidence);
+                        var selected = index === 0 ? ' selected' : '';
+                        
+                        html += '<div class="asf-suggestion' + selected + '" data-type="' + suggestion.type + '">';
+                        html += '<div class="asf-suggestion-header">';
+                        html += '<span class="asf-suggestion-title">' + suggestion.label + '</span>';
+                        html += '<span class="asf-confidence ' + confidenceClass + '">' + Math.round(suggestion.confidence) + '%</span>';
+                        html += '</div>';
+                        html += '<div class="asf-suggestion-description">' + suggestion.description + '</div>';
+                        html += '<div class="asf-suggestion-reason">' + acfSchemaMapper.strings.reason + ': ' + suggestion.reason + '</div>';
+                        html += '</div>';
+                    });
+                    
+                    html += '</div>';
+                    
+                    // "Or" separator
+                    html += '<div class="asf-separator"><span>' + acfSchemaMapper.strings.or + '</span></div>';
+                }
             }
             
             // Schema search and browser
@@ -190,24 +211,76 @@
                 AcfSchemaMapper.selectSchemaFromSearch($(this));
             });
             
-            // Auto-select first suggestion
-            if (suggestions && suggestions.length > 0) {
+            // Auto-select first suggestion or handle editing mode
+            if (isEdit && data.existing_mapping) {
+                // Store original schema type for change detection
+                AcfSchemaMapper.originalSchemaType = data.schema_type;
+                AcfSchemaMapper.isEditMode = true;
+                AcfSchemaMapper.existingMappingData = data;
+                
+                // For editing, go directly to field mapping step
                 $('#asf-analyze-fields').prop('disabled', false);
+                AcfSchemaMapper.currentSchemaType = data.schema_type;
+                
+                // Skip analysis and show field mapping directly
+                setTimeout(function() {
+                    AcfSchemaMapper.renderExistingFieldMappings(postType, data);
+                }, 100);
+            } else {
+                AcfSchemaMapper.isEditMode = false;
+                if (suggestions && suggestions.length > 0) {
+                    $('#asf-analyze-fields').prop('disabled', false);
+                }
             }
         },
         
         selectSuggestion: function(e) {
             e.preventDefault();
             
-            $('.asf-suggestion').removeClass('selected');
-            $(this).addClass('selected');
-            
             var selectedType = $(this).data('type');
             var selectedLabel = $(this).find('.asf-suggestion-title').text();
             var selectedDescription = $(this).find('.asf-suggestion-description').text();
             
-            AcfSchemaMapper.updateSelectedSchema(selectedType, selectedLabel, selectedDescription);
-            $('#asf-analyze-fields').prop('disabled', false);
+            // Check if schema type changed during editing
+            if (AcfSchemaMapper.isEditMode && AcfSchemaMapper.originalSchemaType !== selectedType) {
+                AcfSchemaMapper.handleSchemaChange(selectedType, selectedLabel, selectedDescription);
+            } else {
+                $('.asf-suggestion').removeClass('selected');
+                $(this).addClass('selected');
+                
+                AcfSchemaMapper.updateSelectedSchema(selectedType, selectedLabel, selectedDescription);
+                $('#asf-analyze-fields').prop('disabled', false);
+            }
+        },
+        
+        handleSchemaChange: function(newType, newLabel, newDescription) {
+            // Confirm schema change with user
+            var confirmMessage = acfSchemaMapper.strings.confirmSchemaChange
+                .replace('{original}', AcfSchemaMapper.originalSchemaType)
+                .replace('{new}', newType);
+                
+            if (confirm(confirmMessage)) {
+                // User confirmed the change
+                
+                // Clear suggestions selection and update display
+                $('.asf-suggestion').removeClass('selected');
+                AcfSchemaMapper.updateSelectedSchema(newType, newLabel, newDescription);
+                
+                // Go back to step 1 and show the "Continue to Field Mapping" button
+                AcfSchemaMapper.showStep(1);
+                $('#asf-analyze-fields').prop('disabled', false).text(acfSchemaMapper.strings.continueToMapping);
+                
+                // Clear existing field mappings and reset to normal flow
+                AcfSchemaMapper.isEditMode = false; // Switch to create mode flow
+                AcfSchemaMapper.currentSchemaType = newType;
+                
+                // Hide field analysis content since we'll need fresh analysis
+                $('#asf-field-analysis').empty();
+                
+                // Show notice about schema change
+                AcfSchemaMapper.showNotice(acfSchemaMapper.strings.schemaChangedNotice, 'info');
+            }
+            // If user cancels, do nothing (keep current selection)
         },
         
         updateSelectedSchema: function(type, label, description) {
@@ -272,11 +345,16 @@
             var selectedLabel = $element.find('.asf-result-title').text();
             var selectedDescription = $element.find('.asf-result-description').text();
             
-            // Clear suggestions selection
-            $('.asf-suggestion').removeClass('selected');
-            
-            // Update selected schema display
-            AcfSchemaMapper.updateSelectedSchema(selectedType, selectedLabel, selectedDescription);
+            // Check if schema type changed during editing
+            if (AcfSchemaMapper.isEditMode && AcfSchemaMapper.originalSchemaType !== selectedType) {
+                AcfSchemaMapper.handleSchemaChange(selectedType, selectedLabel, selectedDescription);
+            } else {
+                // Clear suggestions selection
+                $('.asf-suggestion').removeClass('selected');
+                
+                // Update selected schema display
+                AcfSchemaMapper.updateSelectedSchema(selectedType, selectedLabel, selectedDescription);
+            }
             
             // Hide search results
             $('#asf-search-results').hide();
@@ -356,6 +434,194 @@
                 .always(function() {
                     $('#asf-analyze-fields').prop('disabled', false).text(acfSchemaMapper.strings.continueToMapping);
                 });
+        },
+        
+        renderExistingFieldMappings: function(postType, data) {
+            // Show field mapping step
+            AcfSchemaMapper.showStep(2);
+            
+            // Store the analysis data
+            AcfSchemaMapper.currentAnalysis = data.field_analysis;
+            
+            // Use the proper field analysis rendering with existing mappings
+            if (data.field_analysis) {
+                // Add edit mode notice to the analysis
+                var html = '<div class="asf-edit-mode-notice">';
+                html += '<p><strong>' + acfSchemaMapper.strings.editingExistingMapping + '</strong></p>';
+                html += '</div>';
+                
+                // Render analysis summary
+                html += '<div class="asf-analysis-summary">';
+                html += '<p><strong>' + acfSchemaMapper.strings.analysisResults + '</strong></p>';
+                html += '<p>' + data.field_analysis.total_fields + ' ' + acfSchemaMapper.strings.totalFields + ', ';
+                html += data.field_analysis.mappable_fields + ' ' + acfSchemaMapper.strings.mappableFields + '</p>';
+                
+                if (data.field_analysis.recommendations && data.field_analysis.recommendations.quality_score) {
+                    html += '<p>' + acfSchemaMapper.strings.qualityScore + ': ' + data.field_analysis.recommendations.quality_score + '%</p>';
+                }
+                html += '</div>';
+                
+                // Field mapping controls with proper field analysis data
+                html += '<div class="asf-field-mappings">';
+                html += '<h4>' + acfSchemaMapper.strings.fieldMappings + '</h4>';
+                
+                // Render fields using the analysis data but with existing mappings pre-selected
+                for (var fieldKey in data.field_analysis.field_analysis) {
+                    if (data.field_analysis.field_analysis.hasOwnProperty(fieldKey)) {
+                        var fieldData = data.field_analysis.field_analysis[fieldKey];
+                        var existingMapping = data.field_mappings[fieldKey] || null;
+                        html += AcfSchemaMapper.renderFieldMappingControlWithExistingData(fieldKey, fieldData, existingMapping);
+                    }
+                }
+                
+                html += '</div>';
+                
+                $('#asf-field-analysis').html(html);
+                
+                // Initialize field mapping controls
+                AcfSchemaMapper.initFieldMappingControls();
+            } else {
+                // Fallback to basic rendering if no analysis available
+                AcfSchemaMapper.showError('Could not load field analysis for editing.');
+            }
+        },
+        
+        renderFieldMappingControlWithExistingData: function(fieldKey, fieldData, existingMapping) {
+            var html = '<div class="asf-field-mapping-control" data-field-key="' + fieldKey + '">';
+            
+            // Field header
+            html += '<div class="asf-field-control-header">';
+            html += '<div class="asf-field-info">';
+            html += '<span class="asf-field-name">' + fieldData.field_name + '</span>';
+            html += '<span class="asf-field-type">' + fieldData.field_type + '</span>';
+            if (fieldData.required) {
+                html += '<span class="asf-field-required">Required</span>';
+            }
+            html += '</div>';
+            html += '<div class="asf-field-toggle">';
+            html += '<label>';
+            // Check if field is currently mapped
+            var isCurrentlyMapped = existingMapping !== null;
+            var checked = isCurrentlyMapped ? 'checked' : '';
+            html += '<input type="checkbox" class="asf-field-enabled" ' + checked + '> ';
+            html += acfSchemaMapper.strings.mapThisField;
+            html += '</label>';
+            html += '</div>';
+            html += '</div>';
+            
+            // Mapping controls
+            var controlsStyle = checked ? '' : 'style="display: none;"';
+            html += '<div class="asf-field-controls" ' + controlsStyle + '>';
+            
+            // Property selection
+            html += '<div class="asf-control-row">';
+            html += '<label>' + acfSchemaMapper.strings.mapToProperty + '</label>';
+            html += '<select class="asf-property-select">';
+            html += '<option value="">' + acfSchemaMapper.strings.selectProperty + '</option>';
+            
+            // Add suggestions as options
+            if (fieldData.suggestions && fieldData.suggestions.length > 0) {
+                html += '<optgroup label="' + acfSchemaMapper.strings.suggestedProperties + '">';
+                fieldData.suggestions.forEach(function(suggestion) {
+                    var selected = (existingMapping && existingMapping.property === suggestion.property) ? 'selected' : '';
+                    html += '<option value="' + suggestion.property + '" ' + selected + '>';
+                    html += suggestion.property + ' (' + Math.round(suggestion.confidence) + '%)';
+                    html += '</option>';
+                });
+                html += '</optgroup>';
+            }
+            
+            html += '<optgroup label="' + acfSchemaMapper.strings.allProperties + '">';
+            // Check if existing mapping is a custom property
+            var isCustom = existingMapping && existingMapping.property && 
+                          (!fieldData.suggestions || !fieldData.suggestions.find(s => s.property === existingMapping.property));
+            var customSelected = isCustom ? 'selected' : '';
+            html += '<option value="custom" ' + customSelected + '>' + acfSchemaMapper.strings.customProperty + '</option>';
+            html += '</optgroup>';
+            html += '</select>';
+            html += '</div>';
+            
+            // Custom property input
+            var customStyle = isCustom ? '' : 'style="display: none;"';
+            html += '<div class="asf-control-row asf-custom-property" ' + customStyle + '>';
+            html += '<label>' + acfSchemaMapper.strings.customPropertyName + '</label>';
+            var customValue = isCustom ? (existingMapping.property || '') : '';
+            html += '<input type="text" class="asf-custom-property-input" placeholder="propertyName" value="' + customValue + '">';
+            html += '</div>';
+            
+            // Transform options
+            html += '<div class="asf-control-row">';
+            html += '<label>' + acfSchemaMapper.strings.transformOptions + '</label>';
+            html += '<select class="asf-transform-select">';
+            html += '<option value="default">' + acfSchemaMapper.strings.defaultTransform + '</option>';
+            
+            // Add field-type specific transform options
+            html += AcfSchemaMapper.getTransformOptions(fieldData.field_type, existingMapping);
+            
+            html += '</select>';
+            html += '</div>';
+            
+            // Fallback field
+            html += '<div class="asf-control-row">';
+            html += '<label>' + acfSchemaMapper.strings.fallbackField + '</label>';
+            html += '<select class="asf-fallback-select">';
+            html += '<option value="">' + acfSchemaMapper.strings.noFallback + '</option>';
+            html += AcfSchemaMapper.getAvailableFieldsForFallback(fieldKey, existingMapping);
+            html += '</select>';
+            html += '<small class="description">' + acfSchemaMapper.strings.fallbackFieldDesc + '</small>';
+            html += '</div>';
+            
+            html += '</div>'; // End field controls
+            html += '</div>'; // End field mapping control
+            
+            return html;
+        },
+        
+        renderExistingFieldMapping: function(fieldKey, mapping, properties) {
+            var html = '<div class="asf-field-mapping-control" data-field-key="' + fieldKey + '">';
+            
+            // Field header
+            html += '<div class="asf-field-control-header">';
+            html += '<label class="asf-field-enable-label">';
+            html += '<input type="checkbox" class="asf-field-enabled" checked> ';
+            html += '<strong>' + mapping.field_name + '</strong>';
+            html += ' <span class="asf-field-type">(' + mapping.field_type + ')</span>';
+            html += '</label>';
+            html += '</div>';
+            
+            // Field controls
+            html += '<div class="asf-field-controls" style="display: block;">';
+            
+            // Property selection
+            html += '<div class="asf-field-control-row">';
+            html += '<label>' + acfSchemaMapper.strings.mapToProperty + ':</label>';
+            html += '<select class="asf-property-select">';
+            html += '<option value="">' + acfSchemaMapper.strings.selectProperty + '</option>';
+            html += '<option value="custom">' + acfSchemaMapper.strings.customProperty + '</option>';
+            
+            // Add all properties as options
+            for (var propName in properties) {
+                if (properties.hasOwnProperty(propName)) {
+                    var prop = properties[propName];
+                    var selected = (mapping.property === propName) ? ' selected' : '';
+                    html += '<option value="' + propName + '"' + selected + '>' + prop.label + '</option>';
+                }
+            }
+            
+            html += '</select>';
+            html += '</div>';
+            
+            // Custom property input (if custom is selected)
+            var customStyle = (mapping.property && !properties[mapping.property]) ? 'display: block;' : 'display: none;';
+            html += '<div class="asf-custom-property-row" style="' + customStyle + '">';
+            html += '<label>' + acfSchemaMapper.strings.customPropertyName + ':</label>';
+            html += '<input type="text" class="asf-custom-property" value="' + (mapping.property || '') + '">';
+            html += '</div>';
+            
+            html += '</div>'; // End field controls
+            html += '</div>'; // End field mapping control
+            
+            return html;
         },
         
         renderFieldAnalysis: function(analysis) {
@@ -470,42 +736,54 @@
             html += '</select>';
             html += '</div>';
             
+            // Fallback field
+            html += '<div class="asf-control-row">';
+            html += '<label>' + acfSchemaMapper.strings.fallbackField + '</label>';
+            html += '<select class="asf-fallback-select">';
+            html += '<option value="">' + acfSchemaMapper.strings.noFallback + '</option>';
+            html += AcfSchemaMapper.getAvailableFieldsForFallback(fieldKey);
+            html += '</select>';
+            html += '<small class="description">' + acfSchemaMapper.strings.fallbackFieldDesc + '</small>';
+            html += '</div>';
+            
             html += '</div>'; // End controls
             html += '</div>'; // End control
             
             return html;
         },
         
-        getTransformOptions: function(fieldType) {
+        getTransformOptions: function(fieldType, existingMapping) {
             var options = '';
+            var selectedTransform = existingMapping ? (existingMapping.transform || 'default') : 'default';
             
             switch (fieldType) {
                 case 'image':
-                    options += '<option value="url">URL only</option>';
-                    options += '<option value="image_object">ImageObject</option>';
+                    options += '<option value="url"' + (selectedTransform === 'url' ? ' selected' : '') + '>URL only</option>';
+                    options += '<option value="image_object"' + (selectedTransform === 'image_object' ? ' selected' : '') + '>ImageObject</option>';
                     break;
                 case 'date_picker':
-                    options += '<option value="iso_date">ISO Date (YYYY-MM-DD)</option>';
-                    options += '<option value="iso_datetime">ISO DateTime</option>';
+                    options += '<option value="iso_date"' + (selectedTransform === 'iso_date' ? ' selected' : '') + '>ISO Date (YYYY-MM-DD)</option>';
+                    options += '<option value="iso_datetime"' + (selectedTransform === 'iso_datetime' ? ' selected' : '') + '>ISO DateTime</option>';
                     break;
                 case 'url':
-                    options += '<option value="add_protocol">Add https:// if missing</option>';
+                    options += '<option value="add_protocol"' + (selectedTransform === 'add_protocol' ? ' selected' : '') + '>Add https:// if missing</option>';
                     break;
                 case 'relationship':
                 case 'post_object':
-                    options += '<option value="reference">Reference (@id)</option>';
-                    options += '<option value="embed">Embed object</option>';
-                    options += '<option value="url">URL only</option>';
+                    options += '<option value="reference"' + (selectedTransform === 'reference' ? ' selected' : '') + '>Reference (@id)</option>';
+                    options += '<option value="embed"' + (selectedTransform === 'embed' ? ' selected' : '') + '>Embed object</option>';
+                    options += '<option value="url"' + (selectedTransform === 'url' ? ' selected' : '') + '>URL only</option>';
                     break;
                 case 'taxonomy':
-                    options += '<option value="name">Term name</option>';
-                    options += '<option value="url">Term URL</option>';
-                    options += '<option value="object">Term object</option>';
+                    options += '<option value="name"' + (selectedTransform === 'name' ? ' selected' : '') + '>Term name</option>';
+                    options += '<option value="url"' + (selectedTransform === 'url' ? ' selected' : '') + '>Term URL</option>';
+                    options += '<option value="@id"' + (selectedTransform === '@id' ? ' selected' : '') + '>@id (Term reference)</option>';
+                    options += '<option value="object"' + (selectedTransform === 'object' ? ' selected' : '') + '>Term object</option>';
                     break;
                 case 'number':
-                    options += '<option value="integer">Integer</option>';
-                    options += '<option value="float">Float</option>';
-                    options += '<option value="currency">Currency format</option>';
+                    options += '<option value="integer"' + (selectedTransform === 'integer' ? ' selected' : '') + '>Integer</option>';
+                    options += '<option value="float"' + (selectedTransform === 'float' ? ' selected' : '') + '>Float</option>';
+                    options += '<option value="currency"' + (selectedTransform === 'currency' ? ' selected' : '') + '>Currency format</option>';
                     break;
             }
             
@@ -597,6 +875,7 @@
                     var property = $control.find('.asf-property-select').val();
                     var customProperty = $control.find('.asf-custom-property-input').val();
                     var transform = $control.find('.asf-transform-select').val();
+                    var fallbackField = $control.find('.asf-fallback-select').val();
                     var fieldData = AcfSchemaMapper.currentAnalysis.field_analysis[fieldKey];
                     
                     // Use custom property if specified
@@ -613,6 +892,11 @@
                                 options: AcfSchemaMapper.getTransformOptionsForType(transform, fieldData.field_type)
                             }
                         };
+                        
+                        // Add fallback field if specified
+                        if (fallbackField) {
+                            fieldMappings[fieldKey].fallback_field = fallbackField;
+                        }
                     }
                 }
             });
@@ -672,9 +956,42 @@
                 case 'embed':
                     options.return_format = 'embed';
                     break;
+                case '@id':
+                    options.return_format = '@id';
+                    break;
+                case 'name':
+                    options.return_format = 'name';
+                    break;
+                case 'url':
+                    options.return_format = 'url';
+                    break;
+                case 'object':
+                    options.return_format = 'object';
+                    break;
                 case 'currency':
                     options.decimal_places = 2;
                     break;
+            }
+            
+            return options;
+        },
+        
+        getAvailableFieldsForFallback: function(currentFieldKey, existingMapping) {
+            var options = '';
+            var selectedFallback = existingMapping && existingMapping.fallback_field ? existingMapping.fallback_field : '';
+            
+            // Get current field analysis data
+            if (AcfSchemaMapper.currentAnalysis && AcfSchemaMapper.currentAnalysis.field_analysis) {
+                Object.keys(AcfSchemaMapper.currentAnalysis.field_analysis).forEach(function(fieldKey) {
+                    // Don't include the current field as a fallback option for itself
+                    if (fieldKey !== currentFieldKey) {
+                        var fieldData = AcfSchemaMapper.currentAnalysis.field_analysis[fieldKey];
+                        var selected = selectedFallback === fieldKey ? 'selected' : '';
+                        options += '<option value="' + fieldKey + '" ' + selected + '>' + 
+                                  fieldData.field_label + ' (' + fieldData.field_name + ')' + 
+                                  '</option>';
+                    }
+                });
             }
             
             return options;
@@ -699,6 +1016,7 @@
                     var property = $control.find('.asf-property-select').val();
                     var customProperty = $control.find('.asf-custom-property-input').val();
                     var transform = $control.find('.asf-transform-select').val();
+                    var fallbackField = $control.find('.asf-fallback-select').val();
                     var fieldData = AcfSchemaMapper.currentAnalysis.field_analysis[fieldKey];
                     
                     if (property === 'custom' && customProperty) {
@@ -714,6 +1032,11 @@
                                 options: AcfSchemaMapper.getTransformOptionsForType(transform, fieldData.field_type)
                             }
                         };
+                        
+                        // Add fallback field if specified
+                        if (fallbackField) {
+                            fieldMappings[fieldKey].fallback_field = fallbackField;
+                        }
                     }
                 }
             });
@@ -879,6 +1202,46 @@
                 });
         },
         
+        clearMapping: function(e) {
+            e.preventDefault();
+            
+            var $btn = $(this);
+            var postType = $btn.data('post-type');
+            
+            // Show confirmation dialog
+            var confirmMessage = acfSchemaMapper.strings.confirmClearMapping ? 
+                acfSchemaMapper.strings.confirmClearMapping.replace('{post_type}', postType) :
+                'Are you sure you want to clear the schema mapping for "' + postType + '"? This action cannot be undone.';
+                
+            if (!confirm(confirmMessage)) {
+                return;
+            }
+            
+            $btn.prop('disabled', true).text(acfSchemaMapper.strings.clearing || 'Clearing...');
+            
+            var data = {
+                action: 'acf_schema_mapper_clear_mapping',
+                post_type: postType,
+                nonce: acfSchemaMapper.nonce
+            };
+            
+            $.post(acfSchemaMapper.ajaxUrl, data)
+                .done(function(response) {
+                    if (response.success) {
+                        // Refresh the page to show updated status
+                        location.reload();
+                    } else {
+                        AcfSchemaMapper.showError(response.data.message);
+                    }
+                })
+                .fail(function() {
+                    AcfSchemaMapper.showError(acfSchemaMapper.strings.error);
+                })
+                .always(function() {
+                    $btn.prop('disabled', false).text(acfSchemaMapper.strings.clearMapping || 'Clear Mapping');
+                });
+        },
+        
         showSchemaTest: function(data) {
             var html = '<div class="asf-schema-test">';
             html += '<h3>' + acfSchemaMapper.strings.schemaTest + '</h3>';
@@ -945,6 +1308,181 @@
                 })
                 .always(function() {
                     $btn.prop('disabled', false).text(acfSchemaMapper.strings.updateDefinitions);
+                });
+        },
+        
+        clearCache: function(e) {
+            e.preventDefault();
+            
+            var $btn = $(this);
+            $btn.prop('disabled', true).text(acfSchemaMapper.strings.clearing);
+            
+            var data = {
+                action: 'acf_schema_mapper_clear_cache',
+                nonce: acfSchemaMapper.nonce
+            };
+            
+            $.post(acfSchemaMapper.ajaxUrl, data)
+                .done(function(response) {
+                    if (response.success) {
+                        AcfSchemaMapper.showSuccess(response.data.message);
+                        // Reload page to show updated schema count
+                        setTimeout(function() {
+                            window.location.reload();
+                        }, 2000);
+                    } else {
+                        AcfSchemaMapper.showError(response.data.message);
+                    }
+                })
+                .fail(function() {
+                    AcfSchemaMapper.showError(acfSchemaMapper.strings.error);
+                })
+                .always(function() {
+                    $btn.prop('disabled', false).text(acfSchemaMapper.strings.clearCache);
+                });
+        },
+        
+        testFallback: function(e) {
+            e.preventDefault();
+            
+            var $btn = $(this);
+            $btn.prop('disabled', true).text('Testing...');
+            
+            var data = {
+                action: 'acf_schema_mapper_test_fallback',
+                nonce: acfSchemaMapper.nonce
+            };
+            
+            $.post(acfSchemaMapper.ajaxUrl, data)
+                .done(function(response) {
+                    if (response.success) {
+                        var info = response.data;
+                        var message = 'Debug Info:\n';
+                        message += 'File Path: ' + info.file_path + '\n';
+                        message += 'File Exists: ' + (info.file_exists ? 'Yes' : 'No') + '\n';
+                        message += 'File Readable: ' + (info.file_readable ? 'Yes' : 'No') + '\n';
+                        message += 'File Size: ' + info.file_size + ' bytes\n';
+                        message += 'JSON Valid: ' + (info.json_valid ? 'Yes' : 'No') + '\n';
+                        if (info.json_valid) {
+                            message += 'Graph Items: ' + info.graph_items + '\n';
+                            message += 'Parsed Types: ' + info.parsed_types + '\n';
+                            if (info.sample_types) {
+                                message += 'Sample Types: ' + info.sample_types.join(', ') + '\n';
+                            }
+                            if (info.first_graph_item) {
+                                message += 'First Graph Item: ' + JSON.stringify(info.first_graph_item, null, 2) + '\n';
+                            }
+                        }
+                        if (info.json_error) {
+                            message += 'JSON Error: ' + info.json_error + '\n';
+                        }
+                        alert(message);
+                    } else {
+                        AcfSchemaMapper.showError('Test failed');
+                    }
+                })
+                .fail(function() {
+                    AcfSchemaMapper.showError('Test request failed');
+                })
+                .always(function() {
+                    $btn.prop('disabled', false).text('Test Fallback File');
+                });
+        },
+        
+        testApi: function(e) {
+            e.preventDefault();
+            
+            var $btn = $(this);
+            $btn.prop('disabled', true).text('Testing API...');
+            
+            var data = {
+                action: 'acf_schema_mapper_test_api',
+                nonce: acfSchemaMapper.nonce
+            };
+            
+            $.post(acfSchemaMapper.ajaxUrl, data)
+                .done(function(response) {
+                    if (response.success) {
+                        var info = response.data;
+                        var message = 'Schema.org API Test Results:\n\n';
+                        message += 'API URL: ' + info.api_url + '\n';
+                        message += 'Request Time: ' + info.request_time_ms + 'ms\n';
+                        message += 'Response Code: ' + info.response_code + '\n';
+                        message += 'Success: ' + (info.success ? 'Yes' : 'No') + '\n';
+                        
+                        if (info.success) {
+                            message += 'Response Size: ' + info.response_size + ' bytes\n';
+                            message += 'JSON Valid: ' + (info.json_valid ? 'Yes' : 'No') + '\n';
+                            message += 'Graph Items: ' + info.graph_items + '\n';
+                            if (info.first_api_item) {
+                                message += '\nFirst API Item Structure:\n';
+                                message += JSON.stringify(info.first_api_item, null, 2);
+                            }
+                        } else {
+                            if (info.error_message) {
+                                message += 'Error: ' + info.error_message + '\n';
+                            }
+                            if (info.json_error) {
+                                message += 'JSON Error: ' + info.json_error + '\n';
+                            }
+                        }
+                        
+                        alert(message);
+                    } else {
+                        AcfSchemaMapper.showError('API test failed');
+                    }
+                })
+                .fail(function() {
+                    AcfSchemaMapper.showError('API test request failed');
+                })
+                .always(function() {
+                    $btn.prop('disabled', false).text('Test Schema.org API');
+                });
+        },
+        
+        testInheritance: function(e) {
+            e.preventDefault();
+            
+            var $btn = $(this);
+            $btn.prop('disabled', true).text('Testing Inheritance...');
+            
+            var data = {
+                action: 'acf_schema_mapper_test_inheritance',
+                nonce: acfSchemaMapper.nonce
+            };
+            
+            $.post(acfSchemaMapper.ajaxUrl, data)
+                .done(function(response) {
+                    if (response.success) {
+                        var info = response.data;
+                        var message = 'Property Inheritance Test Results:\n\n';
+                        message += 'Type Tested: ' + info.type_tested + '\n';
+                        message += 'Hierarchy: ' + info.hierarchy.join(' -> ') + '\n';
+                        message += 'Direct Properties Count: ' + info.direct_properties_count + '\n';
+                        message += 'Sample Direct Properties: ' + info.sample_direct_properties.join(', ') + '\n\n';
+                        
+                        message += 'Parent Type Properties:\n';
+                        for (var parent in info.parent_properties) {
+                            var parentInfo = info.parent_properties[parent];
+                            message += '- ' + parent + ': ' + parentInfo.property_count + ' properties\n';
+                            message += '  Sample: ' + parentInfo.sample_properties.join(', ') + '\n';
+                        }
+                        
+                        message += '\nPublisher in CreativeWork: ' + (info.publisher_in_creativework ? 'YES' : 'NO') + '\n';
+                        if (info.publisher_details) {
+                            message += 'Publisher details: ' + JSON.stringify(info.publisher_details, null, 2) + '\n';
+                        }
+                        
+                        alert(message);
+                    } else {
+                        AcfSchemaMapper.showError('Inheritance test failed');
+                    }
+                })
+                .fail(function() {
+                    AcfSchemaMapper.showError('Inheritance test request failed');
+                })
+                .always(function() {
+                    $btn.prop('disabled', false).text('Test Property Inheritance');
                 });
         },
         
@@ -1094,6 +1632,21 @@
             setTimeout(function() {
                 $('.notice').fadeOut();
             }, 5000);
+        },
+        
+        toggleFilteredCPTs: function(e) {
+            e.preventDefault();
+            
+            var $btn = $(this);
+            var $details = $('.asf-filtered-details');
+            
+            if ($details.is(':visible')) {
+                $details.slideUp();
+                $btn.text('Show Details');
+            } else {
+                $details.slideDown();
+                $btn.text('Hide Details');
+            }
         }
     };
     

@@ -55,11 +55,20 @@ class ACF_Schema_Mapper_Admin_Interface {
         
         // AJAX handlers
         add_action('wp_ajax_acf_schema_mapper_get_cpt_suggestions', array($this, 'ajax_get_cpt_suggestions'));
+        add_action('wp_ajax_acf_schema_mapper_get_existing_mapping', array($this, 'ajax_get_existing_mapping'));
         add_action('wp_ajax_acf_schema_mapper_analyze_cpt_fields', array($this, 'ajax_analyze_cpt_fields'));
         add_action('wp_ajax_acf_schema_mapper_save_mapping', array($this, 'ajax_save_mapping'));
         add_action('wp_ajax_acf_schema_mapper_get_schema_preview', array($this, 'ajax_get_schema_preview'));
         add_action('wp_ajax_acf_schema_mapper_get_sample_post', array($this, 'ajax_get_sample_post'));
         add_action('wp_ajax_acf_schema_mapper_test_schema', array($this, 'ajax_test_schema'));
+        add_action('wp_ajax_acf_schema_mapper_clear_mapping', array($this, 'ajax_clear_mapping'));
+        add_action('wp_ajax_acf_schema_mapper_search_schema_types', array($this, 'ajax_search_schema_types'));
+        add_action('wp_ajax_acf_schema_mapper_get_type_properties', array($this, 'ajax_get_type_properties'));
+        add_action('wp_ajax_acf_schema_mapper_update_definitions', array($this, 'ajax_update_definitions'));
+        add_action('wp_ajax_acf_schema_mapper_clear_cache', array($this, 'ajax_clear_cache'));
+        add_action('wp_ajax_acf_schema_mapper_test_fallback', array($this, 'ajax_test_fallback'));
+        add_action('wp_ajax_acf_schema_mapper_test_api', array($this, 'ajax_test_api'));
+        add_action('wp_ajax_acf_schema_mapper_test_inheritance', array($this, 'ajax_test_inheritance'));
     }
     
     /**
@@ -67,8 +76,8 @@ class ACF_Schema_Mapper_Admin_Interface {
      */
     public function add_admin_menu() {
         add_menu_page(
-            __('ACF Schema Mapper', 'acf-schema-mapper'),
-            __('ACF Schema', 'acf-schema-mapper'),
+            __('Schema Magic', 'acf-schema-mapper'),
+            __('Schema Magic', 'acf-schema-mapper'),
             'manage_options',
             'acf-schema-mapper',
             array($this, 'admin_page_main'),
@@ -139,7 +148,46 @@ class ACF_Schema_Mapper_Admin_Interface {
                 'confirmDelete' => __('Are you sure you want to delete this mapping?', 'acf-schema-mapper'),
                 'noSuggestions' => __('No suggestions found', 'acf-schema-mapper'),
                 'validationPassed' => __('Schema validation passed!', 'acf-schema-mapper'),
-                'validationFailed' => __('Schema validation failed', 'acf-schema-mapper')
+                'validationFailed' => __('Schema validation failed', 'acf-schema-mapper'),
+                'updating' => __('Updating...', 'acf-schema-mapper'),
+                'hierarchy' => __('Hierarchy', 'acf-schema-mapper'),
+                'properties' => __('Properties', 'acf-schema-mapper'),
+                'expectedTypes' => __('Expected Types', 'acf-schema-mapper'),
+                'andMore' => __('and', 'acf-schema-mapper'),
+                'moreProperties' => __('more properties', 'acf-schema-mapper'),
+                'clearing' => __('Clearing...', 'acf-schema-mapper'),
+                'clearCache' => __('Clear Cache & Reload', 'acf-schema-mapper'),
+                'createMapping' => __('Create Schema Mapping', 'acf-schema-mapper'),
+                'editMapping' => __('Edit Schema Mapping', 'acf-schema-mapper'),
+                'currentMapping' => __('Current Schema Type', 'acf-schema-mapper'),
+                'current' => __('Current', 'acf-schema-mapper'),
+                'topSuggestions' => __('Top Suggestions', 'acf-schema-mapper'),
+                'selectSchemaType' => __('Select Schema Type', 'acf-schema-mapper'),
+                'reason' => __('Reason', 'acf-schema-mapper'),
+                'or' => __('or', 'acf-schema-mapper'),
+                'editingExistingMapping' => __('Editing existing mapping', 'acf-schema-mapper'),
+                'fieldMappings' => __('Field Mappings', 'acf-schema-mapper'),
+                'mapToProperty' => __('Map to Property', 'acf-schema-mapper'),
+                'selectProperty' => __('Select Property', 'acf-schema-mapper'),
+                'customProperty' => __('Custom Property', 'acf-schema-mapper'),
+                'customPropertyName' => __('Custom Property Name', 'acf-schema-mapper'),
+                'saveMapping' => __('Save Mapping', 'acf-schema-mapper'),
+                'confirmSchemaChange' => __('You are changing the schema type from "{original}" to "{new}". This will clear your existing field mappings. Continue?', 'acf-schema-mapper'),
+                'schemaChangedNotice' => __('Schema type changed. Your existing field mappings have been cleared. Please map fields for the new schema type.', 'acf-schema-mapper'),
+                'analysisResults' => __('Analysis Results', 'acf-schema-mapper'),
+                'totalFields' => __('total fields', 'acf-schema-mapper'),
+                'mappableFields' => __('mappable fields', 'acf-schema-mapper'),
+                'qualityScore' => __('Quality Score', 'acf-schema-mapper'),
+                'mapThisField' => __('Map this field', 'acf-schema-mapper'),
+                'suggestedProperties' => __('Suggested Properties', 'acf-schema-mapper'),
+                'allProperties' => __('All Properties', 'acf-schema-mapper'),
+                'transformOptions' => __('Transform Options', 'acf-schema-mapper'),
+                'defaultTransform' => __('Default (no transform)', 'acf-schema-mapper'),
+                'fallbackField' => __('Fallback Field', 'acf-schema-mapper'),
+                'noFallback' => __('No fallback', 'acf-schema-mapper'),
+                'fallbackFieldDesc' => __('Field to use when the primary field is empty', 'acf-schema-mapper'),
+                'clearMapping' => __('Clear Mapping', 'acf-schema-mapper'),
+                'confirmClearMapping' => __('Are you sure you want to clear the schema mapping for "{post_type}"? This action cannot be undone.', 'acf-schema-mapper')
             )
         ));
     }
@@ -168,6 +216,34 @@ class ACF_Schema_Mapper_Admin_Interface {
                     <div class="asf-cpt-list">
                         <h2><?php _e('Custom Post Types', 'acf-schema-mapper'); ?></h2>
                         <p><?php _e('Configure schema mappings for your custom post types.', 'acf-schema-mapper'); ?></p>
+                        
+                        <?php
+                        // Show filtered CPTs info
+                        $filtered_cpts = $this->cpt_discoverer->get_filtered_cpts();
+                        if (!empty($filtered_cpts)):
+                        ?>
+                            <div class="asf-filtered-info">
+                                <p>
+                                    <strong><?php printf(__('%d post types were filtered out', 'acf-schema-mapper'), count($filtered_cpts)); ?></strong>
+                                    <button type="button" class="button button-small asf-toggle-filtered" style="margin-left: 10px;">
+                                        <?php _e('Show Details', 'acf-schema-mapper'); ?>
+                                    </button>
+                                </p>
+                                <div class="asf-filtered-details" style="display: none;">
+                                    <p><em><?php _e('These post types were automatically excluded because they appear to be plugin-generated or built-in types:', 'acf-schema-mapper'); ?></em></p>
+                                    <div class="asf-filtered-list">
+                                        <?php foreach ($filtered_cpts as $cpt): ?>
+                                            <div class="asf-filtered-item">
+                                                <strong><?php echo esc_html($cpt['label']); ?></strong>
+                                                <code><?php echo esc_html($cpt['name']); ?></code>
+                                                <span class="asf-filter-reason">(<?php echo esc_html($cpt['reason']); ?>)</span>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                    <p><em><?php _e('If you need to include any of these, contact your developer to configure the plugin settings.', 'acf-schema-mapper'); ?></em></p>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                         
                         <?php if (empty($discovered_cpts)): ?>
                             <div class="notice notice-warning">
@@ -213,6 +289,9 @@ class ACF_Schema_Mapper_Admin_Interface {
                                                 <button class="button asf-test-schema" data-post-type="<?php echo esc_attr($post_type); ?>">
                                                     <?php _e('Test Schema', 'acf-schema-mapper'); ?>
                                                 </button>
+                                                <button class="button button-secondary asf-clear-mapping" data-post-type="<?php echo esc_attr($post_type); ?>">
+                                                    <?php _e('Clear Mapping', 'acf-schema-mapper'); ?>
+                                                </button>
                                             <?php else: ?>
                                                 <button class="button button-primary asf-create-mapping" data-post-type="<?php echo esc_attr($post_type); ?>">
                                                     <?php _e('Create Mapping', 'acf-schema-mapper'); ?>
@@ -235,6 +314,26 @@ class ACF_Schema_Mapper_Admin_Interface {
                             </button>
                         </p>
                         <p>
+                            <button class="button asf-clear-cache">
+                                <?php _e('Clear Cache & Reload', 'acf-schema-mapper'); ?>
+                            </button>
+                        </p>
+                        <p>
+                            <button class="button asf-test-fallback">
+                                <?php _e('Test Fallback File', 'acf-schema-mapper'); ?>
+                            </button>
+                        </p>
+                        <p>
+                            <button class="button asf-test-api">
+                                <?php _e('Test Schema.org API', 'acf-schema-mapper'); ?>
+                            </button>
+                        </p>
+                        <p>
+                            <button class="button asf-test-inheritance">
+                                <?php _e('Test Property Inheritance', 'acf-schema-mapper'); ?>
+                            </button>
+                        </p>
+                        <p>
                             <a href="<?php echo admin_url('admin.php?page=acf-schema-browser'); ?>" class="button">
                                 <?php _e('Browse Schema Types', 'acf-schema-mapper'); ?>
                             </a>
@@ -243,10 +342,21 @@ class ACF_Schema_Mapper_Admin_Interface {
                     
                     <div class="asf-widget">
                         <h3><?php _e('Schema Status', 'acf-schema-mapper'); ?></h3>
-                        <?php $cache_status = $this->definition_manager->get_cache_status(); ?>
+                        <?php 
+                        $cache_status = $this->definition_manager->get_cache_status();
+                        $all_types = $this->definition_manager->get_all_types();
+                        $actual_count = count($all_types);
+                        ?>
                         <p>
                             <strong><?php _e('Schema Types:', 'acf-schema-mapper'); ?></strong>
-                            <?php echo $cache_status['total_types']; ?>
+                            <?php echo $actual_count; ?> (cached: <?php echo $cache_status['total_types']; ?>)
+                        </p>
+                        <p>
+                            <strong><?php _e('Fallback File:', 'acf-schema-mapper'); ?></strong>
+                            <?php 
+                            $fallback_file = ACF_SCHEMA_MAPPER_PLUGIN_DIR . 'data/schema-org-definitions.json';
+                            echo file_exists($fallback_file) ? '✓ Found' : '✗ Missing';
+                            ?>
                         </p>
                         <p>
                             <strong><?php _e('Last Updated:', 'acf-schema-mapper'); ?></strong>
@@ -432,9 +542,83 @@ class ACF_Schema_Mapper_Admin_Interface {
         }
         
         $post_type = sanitize_text_field($_POST['post_type']);
+        
+        // Debug: Check if we can discover the CPT
+        $cpt_data = $this->cpt_discoverer->analyze_cpt($post_type);
+        if (!$cpt_data) {
+            wp_send_json_error(array(
+                'message' => sprintf(__('Could not analyze CPT: %s', 'acf-schema-mapper'), $post_type)
+            ));
+        }
+        
+        // Debug: Check if we have schema definitions
+        $all_types = $this->definition_manager->get_all_types();
+        if (empty($all_types)) {
+            wp_send_json_error(array(
+                'message' => __('No schema definitions available. Try updating schema definitions.', 'acf-schema-mapper')
+            ));
+        }
+        
         $suggestions = $this->suggester->suggest_schemas_for_cpt($post_type);
         
         wp_send_json_success($suggestions);
+    }
+    
+    /**
+     * AJAX: Get existing mapping for editing
+     */
+    public function ajax_get_existing_mapping() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $post_type = sanitize_text_field($_POST['post_type']);
+        
+        // Get existing mappings
+        $mappings = get_option('acf_schema_mapper_mappings', array());
+        
+        if (!isset($mappings[$post_type])) {
+            wp_send_json_error(array(
+                'message' => __('No existing mapping found for this post type.', 'acf-schema-mapper')
+            ));
+        }
+        
+        $existing_mapping = $mappings[$post_type];
+        
+        // Get schema type details
+        $schema_type = $existing_mapping['schema_type'];
+        $all_types = $this->definition_manager->get_all_types();
+        
+        if (!isset($all_types[$schema_type])) {
+            wp_send_json_error(array(
+                'message' => __('Schema type no longer exists.', 'acf-schema-mapper')
+            ));
+        }
+        
+        // Get properties for the schema type
+        $properties = $this->definition_manager->get_type_properties($schema_type);
+        
+        // Get fresh field analysis for proper field display
+        $field_analysis = null;
+        try {
+            $field_analysis = $this->field_analyzer->analyze_cpt_fields($post_type, $schema_type);
+        } catch (Exception $e) {
+            error_log('Error getting field analysis for edit mode: ' . $e->getMessage());
+        }
+        
+        // Format the response to match what renderMappingInterface expects
+        $response_data = array(
+            'schema_type' => $schema_type,
+            'schema_details' => $all_types[$schema_type],
+            'properties' => $properties,
+            'field_mappings' => $existing_mapping['field_mappings'] ?? array(),
+            'field_analysis' => $field_analysis,
+            'existing_mapping' => true
+        );
+        
+        wp_send_json_success($response_data);
     }
     
     /**
@@ -450,9 +634,18 @@ class ACF_Schema_Mapper_Admin_Interface {
         $post_type = sanitize_text_field($_POST['post_type']);
         $schema_type = sanitize_text_field($_POST['schema_type']);
         
-        $analysis = $this->field_analyzer->analyze_cpt_fields($post_type, $schema_type);
-        
-        wp_send_json_success($analysis);
+        try {
+            $analysis = $this->field_analyzer->analyze_cpt_fields($post_type, $schema_type);
+            wp_send_json_success($analysis);
+        } catch (Exception $e) {
+            wp_send_json_error(array(
+                'message' => 'Field analysis failed: ' . $e->getMessage()
+            ));
+        } catch (Error $e) {
+            wp_send_json_error(array(
+                'message' => 'PHP Error in field analysis: ' . $e->getMessage()
+            ));
+        }
     }
     
     /**
@@ -593,5 +786,311 @@ class ACF_Schema_Mapper_Admin_Interface {
             'post_title' => $post->post_title,
             'post_url' => get_permalink($post->ID)
         ));
+    }
+    
+    /**
+     * AJAX: Clear mapping
+     */
+    public function ajax_clear_mapping() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $post_type = sanitize_text_field($_POST['post_type']);
+        
+        if (empty($post_type)) {
+            wp_send_json_error(array('message' => __('Post type is required', 'acf-schema-mapper')));
+        }
+        
+        // Get current mappings
+        $mappings = get_option('acf_schema_mapper_mappings', array());
+        
+        // Check if mapping exists
+        if (!isset($mappings[$post_type])) {
+            wp_send_json_error(array('message' => __('No mapping found for this post type', 'acf-schema-mapper')));
+        }
+        
+        // Remove the mapping
+        unset($mappings[$post_type]);
+        
+        // Save updated mappings
+        update_option('acf_schema_mapper_mappings', $mappings);
+        
+        wp_send_json_success(array(
+            'message' => sprintf(__('Mapping for %s has been cleared', 'acf-schema-mapper'), $post_type)
+        ));
+    }
+    
+    /**
+     * AJAX: Search schema types
+     */
+    public function ajax_search_schema_types() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $query = sanitize_text_field($_POST['query'] ?? '');
+        $limit = intval($_POST['limit'] ?? 10);
+        
+        if (empty($query)) {
+            wp_send_json_error(array('message' => __('Search query is required', 'acf-schema-mapper')));
+        }
+        
+        $results = $this->definition_manager->search_types($query, $limit);
+        
+        wp_send_json_success($results);
+    }
+    
+    /**
+     * AJAX: Get type properties
+     */
+    public function ajax_get_type_properties() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $type = sanitize_text_field($_POST['type']);
+        
+        $type_details = $this->definition_manager->get_type_details($type);
+        
+        if (!$type_details) {
+            wp_send_json_error(array(
+                'message' => __('Schema type not found', 'acf-schema-mapper')
+            ));
+        }
+        
+        wp_send_json_success($type_details);
+    }
+    
+    /**
+     * AJAX: Update schema definitions
+     */
+    public function ajax_update_definitions() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $success = $this->definition_manager->update_definitions();
+        
+        if ($success) {
+            wp_send_json_success(array(
+                'message' => __('Schema.org definitions updated successfully', 'acf-schema-mapper')
+            ));
+        } else {
+            wp_send_json_error(array(
+                'message' => __('Failed to update schema.org definitions', 'acf-schema-mapper')
+            ));
+        }
+    }
+    
+    /**
+     * AJAX: Clear cache and reload definitions
+     */
+    public function ajax_clear_cache() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        // Clear all related caches
+        delete_transient('acf_schema_mapper_definitions');
+        delete_transient('acf_schema_mapper_discovered_cpts');
+        
+        // Force reload definitions
+        $success = $this->definition_manager->update_definitions();
+        
+        // Get fresh count
+        $all_types = $this->definition_manager->get_all_types();
+        $count = count($all_types);
+        
+        if ($success && $count > 0) {
+            wp_send_json_success(array(
+                'message' => sprintf(__('Cache cleared and %d schema types loaded successfully', 'acf-schema-mapper'), $count)
+            ));
+        } else {
+            wp_send_json_error(array(
+                'message' => sprintf(__('Cache cleared but only %d schema types loaded', 'acf-schema-mapper'), $count)
+            ));
+        }
+    }
+    
+    /**
+     * AJAX: Test fallback file loading
+     */
+    public function ajax_test_fallback() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $fallback_file = ACF_SCHEMA_MAPPER_PLUGIN_DIR . 'data/schema-org-definitions.json';
+        
+        $debug_info = array(
+            'file_path' => $fallback_file,
+            'file_exists' => file_exists($fallback_file),
+            'file_readable' => is_readable($fallback_file),
+            'plugin_dir_constant' => ACF_SCHEMA_MAPPER_PLUGIN_DIR,
+            'file_size' => file_exists($fallback_file) ? filesize($fallback_file) : 0
+        );
+        
+        if (file_exists($fallback_file) && is_readable($fallback_file)) {
+            $content = file_get_contents($fallback_file);
+            if ($content !== false) {
+                $json = json_decode($content, true);
+                if (json_last_error() === JSON_ERROR_NONE) {
+                    $debug_info['json_valid'] = true;
+                    $debug_info['graph_items'] = isset($json['@graph']) ? count($json['@graph']) : 0;
+                    
+                    // Test the discoverer directly
+                    $discoverer = ACF_Schema_Mapper_Schema_Org_Discoverer::instance();
+                    $all_types = $discoverer->get_all_types();
+                    $debug_info['parsed_types'] = count($all_types);
+                    
+                    // Show first few parsed types for verification
+                    if (!empty($all_types)) {
+                        $debug_info['sample_types'] = array_keys(array_slice($all_types, 0, 5));
+                    } else {
+                        // If no types parsed, let's check the raw structure
+                        $debug_info['first_graph_item'] = isset($json['@graph'][0]) ? $json['@graph'][0] : 'No graph items';
+                        $debug_info['second_graph_item'] = isset($json['@graph'][1]) ? $json['@graph'][1] : 'No second item';
+                    }
+                    
+                } else {
+                    $debug_info['json_valid'] = false;
+                    $debug_info['json_error'] = json_last_error_msg();
+                }
+            } else {
+                $debug_info['read_error'] = 'Could not read file content';
+            }
+        }
+        
+        wp_send_json_success($debug_info);
+    }
+    
+    /**
+     * AJAX: Test Schema.org API directly
+     */
+    public function ajax_test_api() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $discoverer = ACF_Schema_Mapper_Schema_Org_Discoverer::instance();
+        
+        // Test API fetch directly
+        $api_url = 'https://schema.org/version/latest/schemaorg-current-https.jsonld';
+        
+        $start_time = microtime(true);
+        $response = wp_remote_get($api_url, array(
+            'timeout' => 30,
+            'headers' => array(
+                'Accept' => 'application/ld+json'
+            )
+        ));
+        $end_time = microtime(true);
+        $request_time = round(($end_time - $start_time) * 1000, 2);
+        
+        $debug_info = array(
+            'api_url' => $api_url,
+            'request_time_ms' => $request_time,
+            'response_code' => wp_remote_retrieve_response_code($response),
+            'is_error' => is_wp_error($response)
+        );
+        
+        if (is_wp_error($response)) {
+            $debug_info['error_message'] = $response->get_error_message();
+            $debug_info['success'] = false;
+        } else {
+            $body = wp_remote_retrieve_body($response);
+            $debug_info['response_size'] = strlen($body);
+            
+            if ($debug_info['response_code'] === 200) {
+                $json = json_decode($body, true);
+                if (json_last_error() === JSON_ERROR_NONE) {
+                    $debug_info['json_valid'] = true;
+                    $debug_info['graph_items'] = isset($json['@graph']) ? count($json['@graph']) : 0;
+                    $debug_info['success'] = true;
+                    
+                    // Test parsing the API data
+                    if (isset($json['@graph']) && count($json['@graph']) > 0) {
+                        $sample_item = $json['@graph'][0];
+                        $debug_info['first_api_item'] = $sample_item;
+                    }
+                } else {
+                    $debug_info['json_valid'] = false;
+                    $debug_info['json_error'] = json_last_error_msg();
+                    $debug_info['success'] = false;
+                }
+            } else {
+                $debug_info['success'] = false;
+            }
+        }
+        
+        wp_send_json_success($debug_info);
+    }
+    
+    /**
+     * AJAX: Test property inheritance for Article schema
+     */
+    public function ajax_test_inheritance() {
+        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
+        
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
+        }
+        
+        $discoverer = ACF_Schema_Mapper_Schema_Org_Discoverer::instance();
+        
+        // Test Article schema inheritance
+        $type_name = 'Article';
+        
+        $debug_info = array(
+            'type_tested' => $type_name
+        );
+        
+        // Get hierarchy
+        $hierarchy = $discoverer->get_type_hierarchy($type_name);
+        $debug_info['hierarchy'] = $hierarchy;
+        
+        // Get direct properties for Article
+        $direct_properties = $discoverer->get_type_properties($type_name);
+        $debug_info['direct_properties_count'] = count($direct_properties);
+        $debug_info['sample_direct_properties'] = array_keys(array_slice($direct_properties, 0, 5));
+        
+        // Manually test getting properties for parent types
+        $parent_tests = array();
+        foreach ($hierarchy as $parent_type) {
+            if ($parent_type !== $type_name) { // Skip the Article itself
+                $parent_properties = $discoverer->get_type_properties($parent_type);
+                $parent_tests[$parent_type] = array(
+                    'property_count' => count($parent_properties),
+                    'sample_properties' => array_keys(array_slice($parent_properties, 0, 5))
+                );
+            }
+        }
+        $debug_info['parent_properties'] = $parent_tests;
+        
+        // Check if publisher is in CreativeWork properties
+        if (isset($parent_tests['CreativeWork'])) {
+            $creativework_properties = $discoverer->get_type_properties('CreativeWork');
+            $debug_info['publisher_in_creativework'] = isset($creativework_properties['publisher']);
+            if (isset($creativework_properties['publisher'])) {
+                $debug_info['publisher_details'] = $creativework_properties['publisher'];
+            }
+        }
+        
+        wp_send_json_success($debug_info);
     }
 }

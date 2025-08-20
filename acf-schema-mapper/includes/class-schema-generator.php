@@ -143,21 +143,22 @@ class ACF_Schema_Mapper_Schema_Generator {
         $schema_id = get_permalink($post->ID) . '#schema';
         $schema_object->set_options(array('@id' => $schema_id));
         
-        // Map basic post data
-        $basic_data = $this->get_basic_post_data($post, $schema_type);
+        // Map basic post data (avoid properties that will be mapped by ACF fields)
+        $mapped_properties = !empty($field_mappings) ? array_column($field_mappings, 'property') : array();
+        $basic_data = $this->get_basic_post_data($post, $schema_type, $mapped_properties);
         $schema_object->set_data($basic_data);
         
-        // Map ACF fields
+        // Map ACF fields (these take precedence over basic data)
         if (!empty($field_mappings)) {
             $mapped_data = $this->field_mapper->map_post_fields($post->ID, $schema_type, $field_mappings);
             
-            // Merge with existing data
+            // Merge with ACF data taking precedence
             $current_data = $schema_object->get_data();
             $schema_object->set_data(array_merge($current_data, $mapped_data));
         }
         
         // Apply schema-specific enhancements
-        $this->apply_schema_enhancements($schema_object, $post, $options);
+        $this->apply_schema_enhancements($schema_object, $post, $options, $mapped_properties);
         
         return $schema_object;
     }
@@ -166,42 +167,59 @@ class ACF_Schema_Mapper_Schema_Generator {
      * Get basic post data mapped to schema properties
      * @param WP_Post $post
      * @param string $schema_type
+     * @param array $skip_properties Properties to skip because they'll be mapped by ACF fields
      * @return array
      */
-    private function get_basic_post_data($post, $schema_type) {
+    private function get_basic_post_data($post, $schema_type, $skip_properties = array()) {
         $data = array();
         
-        // Common mappings for all schema types
-        $data['name'] = $post->post_title;
-        $data['url'] = get_permalink($post->ID);
-        
-        if (!empty($post->post_excerpt)) {
-            $data['description'] = $post->post_excerpt;
-        } elseif (!empty($post->post_content)) {
-            $data['description'] = wp_trim_words(strip_tags($post->post_content), 25);
+        // Common mappings for all schema types (skip if will be mapped by ACF fields)
+        if (!in_array('name', $skip_properties)) {
+            $data['name'] = $post->post_title;
+        }
+        if (!in_array('url', $skip_properties)) {
+            $data['url'] = get_permalink($post->ID);
         }
         
-        // Date mappings
-        $data['datePublished'] = get_the_date('c', $post->ID);
-        $data['dateModified'] = get_the_modified_date('c', $post->ID);
+        if (!in_array('description', $skip_properties)) {
+            if (!empty($post->post_excerpt)) {
+                $data['description'] = $post->post_excerpt;
+            } elseif (!empty($post->post_content)) {
+                $data['description'] = wp_trim_words(strip_tags($post->post_content), 25);
+            }
+        }
+        
+        // Date mappings (skip if will be mapped by ACF fields)
+        if (!in_array('datePublished', $skip_properties)) {
+            $data['datePublished'] = get_the_date('c', $post->ID);
+        }
+        if (!in_array('dateModified', $skip_properties)) {
+            $data['dateModified'] = get_the_modified_date('c', $post->ID);
+        }
         
         // Schema-specific mappings
         switch ($schema_type) {
             case 'Article':
             case 'BlogPosting':
             case 'NewsArticle':
-                $data['headline'] = $post->post_title;
-                $data['articleBody'] = $post->post_content;
+                if (!in_array('headline', $skip_properties)) {
+                    $data['headline'] = $post->post_title;
+                }
+                if (!in_array('articleBody', $skip_properties)) {
+                    $data['articleBody'] = $post->post_content;
+                }
                 
-                // Author
-                $author_id = $post->post_author;
-                $author = get_user_by('id', $author_id);
-                if ($author) {
-                    $data['author'] = array(
-                        '@type' => 'Person',
-                        'name' => $author->display_name,
-                        'url' => get_author_posts_url($author_id)
-                    );
+                // Author (skip if will be mapped by ACF field)
+                if (!in_array('author', $skip_properties)) {
+                    $author_id = $post->post_author;
+                    $author = get_user_by('id', $author_id);
+                    if ($author) {
+                        $data['author'] = array(
+                            '@type' => 'Person',
+                            'name' => $author->display_name,
+                            'url' => get_author_posts_url($author_id)
+                        );
+                    }
                 }
                 
                 // Categories as articleSection
@@ -314,8 +332,9 @@ class ACF_Schema_Mapper_Schema_Generator {
      * @param ACF_Schema_Mapper_Schema_Object $schema_object
      * @param WP_Post $post
      * @param array $options
+     * @param array $mapped_properties Properties that were mapped by ACF fields (to avoid fallbacks)
      */
-    private function apply_schema_enhancements($schema_object, $post, $options) {
+    private function apply_schema_enhancements($schema_object, $post, $options, $mapped_properties = array()) {
         $schema_type = $schema_object->get_type();
         $data = $schema_object->get_data();
         
@@ -339,20 +358,20 @@ class ACF_Schema_Mapper_Schema_Generator {
             case 'Article':
             case 'BlogPosting':
             case 'NewsArticle':
-                $this->enhance_article_schema($data, $post);
+                $this->enhance_article_schema($data, $post, $mapped_properties);
                 break;
                 
             case 'Organization':
             case 'LocalBusiness':
-                $this->enhance_organization_schema($data, $post);
+                $this->enhance_organization_schema($data, $post, $mapped_properties);
                 break;
                 
             case 'Product':
-                $this->enhance_product_schema($data, $post);
+                $this->enhance_product_schema($data, $post, $mapped_properties);
                 break;
                 
             case 'Event':
-                $this->enhance_event_schema($data, $post);
+                $this->enhance_event_schema($data, $post, $mapped_properties);
                 break;
         }
         
@@ -366,37 +385,44 @@ class ACF_Schema_Mapper_Schema_Generator {
      * Enhance Article schema
      * @param array &$data
      * @param WP_Post $post
+     * @param array $mapped_properties Properties that were mapped by ACF fields
      */
-    private function enhance_article_schema(&$data, $post) {
-        // Add publisher information
-        $data['publisher'] = array(
-            '@type' => 'Organization',
-            'name' => get_bloginfo('name'),
-            'url' => home_url()
-        );
-        
-        // Add logo if available
-        $custom_logo_id = get_theme_mod('custom_logo');
-        if ($custom_logo_id) {
-            $logo_data = wp_get_attachment_image_src($custom_logo_id, 'full');
-            if ($logo_data) {
-                $data['publisher']['logo'] = array(
-                    '@type' => 'ImageObject',
-                    'url' => $logo_data[0]
-                );
+    private function enhance_article_schema(&$data, $post, $mapped_properties = array()) {
+        // Add publisher information (only if not already set AND not mapped by ACF field)
+        if (!isset($data['publisher']) && !in_array('publisher', $mapped_properties)) {
+            $data['publisher'] = array(
+                '@type' => 'Organization',
+                'name' => get_bloginfo('name'),
+                'url' => home_url()
+            );
+            
+            // Add logo if available
+            $custom_logo_id = get_theme_mod('custom_logo');
+            if ($custom_logo_id) {
+                $logo_data = wp_get_attachment_image_src($custom_logo_id, 'full');
+                if ($logo_data) {
+                    $data['publisher']['logo'] = array(
+                        '@type' => 'ImageObject',
+                        'url' => $logo_data[0]
+                    );
+                }
             }
         }
         
-        // Add mainEntityOfPage
-        $data['mainEntityOfPage'] = array(
-            '@type' => 'WebPage',
-            '@id' => get_permalink($post->ID)
-        );
+        // Add mainEntityOfPage (only if not already set AND not mapped by ACF field)
+        if (!isset($data['mainEntityOfPage']) && !in_array('mainEntityOfPage', $mapped_properties)) {
+            $data['mainEntityOfPage'] = array(
+                '@type' => 'WebPage',
+                '@id' => get_permalink($post->ID)
+            );
+        }
         
-        // Word count
-        $word_count = str_word_count(strip_tags($post->post_content));
-        if ($word_count > 0) {
-            $data['wordCount'] = $word_count;
+        // Word count (only if not already set)
+        if (!isset($data['wordCount'])) {
+            $word_count = str_word_count(strip_tags($post->post_content));
+            if ($word_count > 0) {
+                $data['wordCount'] = $word_count;
+            }
         }
     }
     
@@ -404,13 +430,14 @@ class ACF_Schema_Mapper_Schema_Generator {
      * Enhance Organization schema
      * @param array &$data
      * @param WP_Post $post
+     * @param array $mapped_properties Properties that were mapped by ACF fields
      */
-    private function enhance_organization_schema(&$data, $post) {
+    private function enhance_organization_schema(&$data, $post, $mapped_properties = array()) {
         // Add founder if author information is available
         $author_id = $post->post_author;
         $author = get_user_by('id', $author_id);
         
-        if ($author && !isset($data['founder'])) {
+        if ($author && !isset($data['founder']) && !in_array('founder', $mapped_properties)) {
             $data['founder'] = array(
                 '@type' => 'Person',
                 'name' => $author->display_name
@@ -422,19 +449,20 @@ class ACF_Schema_Mapper_Schema_Generator {
      * Enhance Product schema
      * @param array &$data
      * @param WP_Post $post
+     * @param array $mapped_properties Properties that were mapped by ACF fields
      */
-    private function enhance_product_schema(&$data, $post) {
-        // Add brand if not set (use site name as fallback)
-        if (!isset($data['brand'])) {
+    private function enhance_product_schema(&$data, $post, $mapped_properties = array()) {
+        // Add brand if not set AND not mapped by ACF field
+        if (!isset($data['brand']) && !in_array('brand', $mapped_properties)) {
             $data['brand'] = array(
                 '@type' => 'Brand',
                 'name' => get_bloginfo('name')
             );
         }
         
-        // Add category from post categories
+        // Add category from post categories (only if not mapped by ACF field)
         $categories = get_the_category($post->ID);
-        if (!empty($categories) && !isset($data['category'])) {
+        if (!empty($categories) && !isset($data['category']) && !in_array('category', $mapped_properties)) {
             $data['category'] = $categories[0]->name;
         }
     }
@@ -443,10 +471,11 @@ class ACF_Schema_Mapper_Schema_Generator {
      * Enhance Event schema
      * @param array &$data
      * @param WP_Post $post
+     * @param array $mapped_properties Properties that were mapped by ACF fields
      */
-    private function enhance_event_schema(&$data, $post) {
-        // Add organizer if not set
-        if (!isset($data['organizer'])) {
+    private function enhance_event_schema(&$data, $post, $mapped_properties = array()) {
+        // Add organizer if not set AND not mapped by ACF field
+        if (!isset($data['organizer']) && !in_array('organizer', $mapped_properties)) {
             $data['organizer'] = array(
                 '@type' => 'Organization',
                 'name' => get_bloginfo('name'),
@@ -454,8 +483,8 @@ class ACF_Schema_Mapper_Schema_Generator {
             );
         }
         
-        // Add eventStatus if not set
-        if (!isset($data['eventStatus'])) {
+        // Add eventStatus if not set AND not mapped by ACF field
+        if (!isset($data['eventStatus']) && !in_array('eventStatus', $mapped_properties)) {
             $data['eventStatus'] = 'https://schema.org/EventScheduled';
         }
     }

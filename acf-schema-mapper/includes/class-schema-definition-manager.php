@@ -53,8 +53,6 @@ class ACF_Schema_Mapper_Schema_Definition_Manager {
         if (is_admin()) {
             add_action('wp_ajax_acf_schema_mapper_update_definitions', array($this, 'ajax_update_definitions'));
             add_action('wp_ajax_acf_schema_mapper_get_schema_types', array($this, 'ajax_get_schema_types'));
-            add_action('wp_ajax_acf_schema_mapper_search_schema_types', array($this, 'ajax_search_schema_types'));
-            add_action('wp_ajax_acf_schema_mapper_get_type_properties', array($this, 'ajax_get_type_properties'));
         }
     }
     
@@ -311,52 +309,6 @@ class ACF_Schema_Mapper_Schema_Definition_Manager {
         wp_send_json_success($types);
     }
     
-    /**
-     * AJAX: Search schema types
-     */
-    public function ajax_search_schema_types() {
-        if (!current_user_can('manage_options')) {
-            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
-        }
-        
-        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
-        
-        $query = sanitize_text_field($_POST['query'] ?? '');
-        $limit = intval($_POST['limit'] ?? 20);
-        
-        if (empty($query)) {
-            wp_send_json_error(array('message' => __('Search query is required', 'acf-schema-mapper')));
-        }
-        
-        $results = $this->search_types($query, $limit);
-        
-        wp_send_json_success($results);
-    }
-    
-    /**
-     * AJAX: Get type properties
-     */
-    public function ajax_get_type_properties() {
-        if (!current_user_can('manage_options')) {
-            wp_die(__('Insufficient permissions', 'acf-schema-mapper'));
-        }
-        
-        check_ajax_referer('acf_schema_mapper_admin', 'nonce');
-        
-        $type = sanitize_text_field($_POST['type'] ?? '');
-        
-        if (empty($type)) {
-            wp_send_json_error(array('message' => __('Type is required', 'acf-schema-mapper')));
-        }
-        
-        $properties = $this->get_type_properties($type);
-        $hierarchy = $this->get_type_hierarchy($type);
-        
-        wp_send_json_success(array(
-            'properties' => $properties,
-            'hierarchy' => $hierarchy
-        ));
-    }
     
     /**
      * Get cache status and statistics
