@@ -1,0 +1,346 @@
+{
+  "@context": {
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  "@graph": [
+    {
+      "@id": "https://schema.org/Thing",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Thing",
+      "rdfs:comment": "The most generic type of item."
+    },
+    {
+      "@id": "https://schema.org/CreativeWork",
+      "@type": "rdfs:Class",
+      "rdfs:label": "CreativeWork",
+      "rdfs:comment": "The most generic kind of creative work, including books, movies, photographs, software programs, etc.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Thing"
+      }
+    },
+    {
+      "@id": "https://schema.org/Article",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Article",
+      "rdfs:comment": "An article, such as a news article or piece of investigative report.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/CreativeWork"
+      }
+    },
+    {
+      "@id": "https://schema.org/BlogPosting",
+      "@type": "rdfs:Class",
+      "rdfs:label": "BlogPosting",
+      "rdfs:comment": "A blog post.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Article"
+      }
+    },
+    {
+      "@id": "https://schema.org/NewsArticle",
+      "@type": "rdfs:Class",
+      "rdfs:label": "NewsArticle",
+      "rdfs:comment": "A NewsArticle is an article whose content reports news, or provides background context and supporting materials for understanding the news.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Article"
+      }
+    },
+    {
+      "@id": "https://schema.org/Person",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Person",
+      "rdfs:comment": "A person (alive, dead, undead, or fictional).",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Thing"
+      }
+    },
+    {
+      "@id": "https://schema.org/Organization",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Organization",
+      "rdfs:comment": "An organization such as a school, NGO, corporation, club, etc.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Thing"
+      }
+    },
+    {
+      "@id": "https://schema.org/LocalBusiness",
+      "@type": "rdfs:Class",
+      "rdfs:label": "LocalBusiness",
+      "rdfs:comment": "A particular physical business or branch of an organization.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Organization"
+      }
+    },
+    {
+      "@id": "https://schema.org/Product",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Product",
+      "rdfs:comment": "Any offered product or service.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Thing"
+      }
+    },
+    {
+      "@id": "https://schema.org/Event",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Event",
+      "rdfs:comment": "An event happening at a certain time and location.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Thing"
+      }
+    },
+    {
+      "@id": "https://schema.org/Place",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Place",
+      "rdfs:comment": "Entities that have a somewhat fixed, physical extension.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/Thing"
+      }
+    },
+    {
+      "@id": "https://schema.org/Recipe",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Recipe",
+      "rdfs:comment": "A recipe. For dietary restrictions covered by the recipe, a few common restrictions are enumerated via suitableForDiet.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/HowTo"
+      }
+    },
+    {
+      "@id": "https://schema.org/HowTo",
+      "@type": "rdfs:Class",
+      "rdfs:label": "HowTo",
+      "rdfs:comment": "Instructions that explain how to achieve a result by performing a sequence of steps.",
+      "rdfs:subClassOf": {
+        "@id": "https://schema.org/CreativeWork"
+      }
+    },
+    {
+      "@id": "https://schema.org/name",
+      "@type": "rdf:Property",
+      "rdfs:label": "name",
+      "rdfs:comment": "The name of the item.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/Thing"
+      },
+      "https://schema.org/rangeIncludes": {
+        "@id": "https://schema.org/Text"
+      }
+    },
+    {
+      "@id": "https://schema.org/description",
+      "@type": "rdf:Property",
+      "rdfs:label": "description",
+      "rdfs:comment": "A description of the item.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/Thing"
+      },
+      "https://schema.org/rangeIncludes": {
+        "@id": "https://schema.org/Text"
+      }
+    },
+    {
+      "@id": "https://schema.org/url",
+      "@type": "rdf:Property",
+      "rdfs:label": "url",
+      "rdfs:comment": "URL of the item.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/Thing"
+      },
+      "https://schema.org/rangeIncludes": {
+        "@id": "https://schema.org/URL"
+      }
+    },
+    {
+      "@id": "https://schema.org/headline",
+      "@type": "rdf:Property",
+      "rdfs:label": "headline",
+      "rdfs:comment": "Headline of the article.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/CreativeWork"
+      },
+      "https://schema.org/rangeIncludes": {
+        "@id": "https://schema.org/Text"
+      }
+    },
+    {
+      "@id": "https://schema.org/author",
+      "@type": "rdf:Property",
+      "rdfs:label": "author",
+      "rdfs:comment": "The author of this content or rating.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/CreativeWork"
+      },
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/Person"
+        },
+        {
+          "@id": "https://schema.org/Organization"
+        }
+      ]
+    },
+    {
+      "@id": "https://schema.org/datePublished",
+      "@type": "rdf:Property",
+      "rdfs:label": "datePublished",
+      "rdfs:comment": "Date of first broadcast/publication.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/CreativeWork"
+      },
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/Date"
+        },
+        {
+          "@id": "https://schema.org/DateTime"
+        }
+      ]
+    },
+    {
+      "@id": "https://schema.org/image",
+      "@type": "rdf:Property",
+      "rdfs:label": "image",
+      "rdfs:comment": "An image of the item.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/Thing"
+      },
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/ImageObject"
+        },
+        {
+          "@id": "https://schema.org/URL"
+        }
+      ]
+    },
+    {
+      "@id": "https://schema.org/email",
+      "@type": "rdf:Property",
+      "rdfs:label": "email",
+      "rdfs:comment": "Email address.",
+      "https://schema.org/domainIncludes": [
+        {
+          "@id": "https://schema.org/Person"
+        },
+        {
+          "@id": "https://schema.org/Organization"
+        },
+        {
+          "@id": "https://schema.org/ContactPoint"
+        }
+      ],
+      "https://schema.org/rangeIncludes": {
+        "@id": "https://schema.org/Text"
+      }
+    },
+    {
+      "@id": "https://schema.org/telephone",
+      "@type": "rdf:Property",
+      "rdfs:label": "telephone",
+      "rdfs:comment": "The telephone number.",
+      "https://schema.org/domainIncludes": [
+        {
+          "@id": "https://schema.org/Person"
+        },
+        {
+          "@id": "https://schema.org/Organization"
+        },
+        {
+          "@id": "https://schema.org/ContactPoint"
+        }
+      ],
+      "https://schema.org/rangeIncludes": {
+        "@id": "https://schema.org/Text"
+      }
+    },
+    {
+      "@id": "https://schema.org/address",
+      "@type": "rdf:Property",
+      "rdfs:label": "address",
+      "rdfs:comment": "Physical address of the item.",
+      "https://schema.org/domainIncludes": [
+        {
+          "@id": "https://schema.org/Person"
+        },
+        {
+          "@id": "https://schema.org/Organization"
+        },
+        {
+          "@id": "https://schema.org/Place"
+        }
+      ],
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/PostalAddress"
+        },
+        {
+          "@id": "https://schema.org/Text"
+        }
+      ]
+    },
+    {
+      "@id": "https://schema.org/startDate",
+      "@type": "rdf:Property",
+      "rdfs:label": "startDate",
+      "rdfs:comment": "The start date and time of the item.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/Event"
+      },
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/Date"
+        },
+        {
+          "@id": "https://schema.org/DateTime"
+        }
+      ]
+    },
+    {
+      "@id": "https://schema.org/location",
+      "@type": "rdf:Property",
+      "rdfs:label": "location",
+      "rdfs:comment": "The location of, for example, where an event is happening.",
+      "https://schema.org/domainIncludes": {
+        "@id": "https://schema.org/Event"
+      },
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/Place"
+        },
+        {
+          "@id": "https://schema.org/PostalAddress"
+        },
+        {
+          "@id": "https://schema.org/Text"
+        }
+      ]
+    },
+    {
+      "@id": "https://schema.org/price",
+      "@type": "rdf:Property",
+      "rdfs:label": "price",
+      "rdfs:comment": "The offer price of a product, or of a price component when attached to PriceSpecification and its subtypes.",
+      "https://schema.org/domainIncludes": [
+        {
+          "@id": "https://schema.org/Offer"
+        },
+        {
+          "@id": "https://schema.org/PriceSpecification"
+        }
+      ],
+      "https://schema.org/rangeIncludes": [
+        {
+          "@id": "https://schema.org/Number"
+        },
+        {
+          "@id": "https://schema.org/Text"
+        }
+      ]
+    }
+  ]
+}
