@@ -185,7 +185,7 @@ class ACF_Schema_Mapper_Schema_Generator {
             if (!empty($post->post_excerpt)) {
                 $data['description'] = $post->post_excerpt;
             } elseif (!empty($post->post_content)) {
-                $data['description'] = wp_trim_words(strip_tags($post->post_content), 25);
+                $data['description'] = wp_trim_words(wp_strip_all_tags(strip_shortcodes($post->post_content)), 25);
             }
         }
         
@@ -205,9 +205,8 @@ class ACF_Schema_Mapper_Schema_Generator {
                 if (!in_array('headline', $skip_properties)) {
                     $data['headline'] = $post->post_title;
                 }
-                if (!in_array('articleBody', $skip_properties)) {
-                    $data['articleBody'] = $post->post_content;
-                }
+                // articleBody deliberately omitted: raw post_content (block comments, HTML)
+                // doubled page weight and isn't used by search engines; wordCount is kept.
                 
                 // Author (skip if will be mapped by ACF field)
                 if (!in_array('author', $skip_properties)) {
@@ -251,16 +250,19 @@ class ACF_Schema_Mapper_Schema_Generator {
                 break;
                 
             case 'Event':
-                // Events typically have start/end dates in custom fields
-                // Basic post date as fallback
-                $data['startDate'] = get_the_date('c', $post->ID);
+                // Events typically have start/end dates in custom fields. The post date
+                // is only a fallback when startDate isn't mapped: an empty mapped date
+                // field must not turn into the publish date.
+                if (!in_array('startDate', $skip_properties)) {
+                    $data['startDate'] = get_the_date('c', $post->ID);
+                }
                 break;
                 
             case 'Product':
                 // Products typically have price in custom fields
                 // Description is important for products
                 if (empty($data['description']) && !empty($post->post_content)) {
-                    $data['description'] = wp_trim_words(strip_tags($post->post_content), 50);
+                    $data['description'] = wp_trim_words(wp_strip_all_tags(strip_shortcodes($post->post_content)), 50);
                 }
                 break;
         }
@@ -376,7 +378,7 @@ class ACF_Schema_Mapper_Schema_Generator {
         }
         
         // Apply WordPress-specific enhancements
-        $this->apply_wordpress_enhancements($data, $post);
+        $this->apply_wordpress_enhancements($data, $post, $schema_type);
         
         $schema_object->set_data($data);
     }
@@ -494,20 +496,29 @@ class ACF_Schema_Mapper_Schema_Generator {
      * @param array &$data
      * @param WP_Post $post
      */
-    private function apply_wordpress_enhancements(&$data, $post) {
+    private function apply_wordpress_enhancements(&$data, $post, $schema_type = '') {
+        // Only add properties the schema type actually has (Person, Organization and
+        // Product have none of these; validators flag them as unknown)
+        $properties = $schema_type ? ACF_Schema_Mapper_Schema_Definition_Manager::instance()->get_type_properties($schema_type) : array();
+        $supports = function($property) use ($properties) {
+            return empty($properties) ? false : isset($properties[$property]);
+        };
+
         // Add comment count if significant
-        $comment_count = get_comments_number($post->ID);
-        if ($comment_count > 0) {
+        $comment_count = (int) get_comments_number($post->ID);
+        if ($comment_count > 0 && !isset($data['commentCount']) && $supports('commentCount')) {
             $data['commentCount'] = $comment_count;
         }
         
-        // Add inLanguage
-        $locale = get_locale();
-        $language = substr($locale, 0, 2);
-        $data['inLanguage'] = $language;
+        // Add inLanguage (BCP 47, e.g. en-US)
+        if (!isset($data['inLanguage']) && $supports('inLanguage')) {
+            $data['inLanguage'] = str_replace('_', '-', get_locale());
+        }
         
         // Add isAccessibleForFree (assume true for WordPress posts)
-        $data['isAccessibleForFree'] = true;
+        if (!isset($data['isAccessibleForFree']) && $supports('isAccessibleForFree')) {
+            $data['isAccessibleForFree'] = true;
+        }
     }
     
     /**

@@ -173,8 +173,16 @@ class ACF_Schema_Mapper {
         if (!is_singular()) {
             return;
         }
+
+        $settings = get_option('acf_schema_mapper_settings', array());
+        if (isset($settings['enable_frontend_output']) && !$settings['enable_frontend_output']) {
+            return;
+        }
         
-        global $post;
+        $post = get_queried_object();
+        if (!$post instanceof WP_Post) {
+            return;
+        }
         
         // Check if this post type has schema mapping configured
         $schema_mappings = get_option('acf_schema_mapper_mappings', array());
@@ -187,7 +195,7 @@ class ACF_Schema_Mapper {
         $schema = $generator->generate_schema($post->ID);
         
         if (!empty($schema)) {
-            echo '<script type="application/ld+json">' . wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>' . "\n";
+            echo '<script type="application/ld+json">' . wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) . '</script>' . "\n";
         }
     }
     
@@ -270,9 +278,6 @@ class ACF_Schema_Mapper {
 // Initialize plugin
 ACF_Schema_Mapper::instance();
 
-// Schedule schema.org definitions update
-add_action('acf_schema_mapper_update_definitions', function() {
-    if (class_exists('ACF_Schema_Mapper_Schema_Definition_Manager')) {
-        ACF_Schema_Mapper_Schema_Definition_Manager::instance()->update_definitions();
-    }
-});
+// The weekly acf_schema_mapper_update_definitions cron event is handled by
+// ACF_Schema_Mapper_Schema_Org_Discoverer::cron_update_definitions(), which
+// respects the "auto update" setting. (A second handler here ran it twice.)

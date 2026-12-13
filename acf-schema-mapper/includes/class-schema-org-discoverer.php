@@ -42,6 +42,12 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      * @var int
      */
     private $cache_duration = 7 * DAY_IN_SECONDS;
+
+    /**
+     * In-request cache of properties by type
+     * @var array
+     */
+    private $property_cache = array();
     
     /**
      * Get instance
@@ -59,9 +65,46 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      */
     private function __construct() {
         $this->fallback_file = ACF_SCHEMA_MAPPER_PLUGIN_DIR . 'data/schema-org-definitions.json';
+
+        $settings = get_option('acf_schema_mapper_settings', array());
+        if (!empty($settings['cache_duration'])) {
+            $this->cache_duration = (int) $settings['cache_duration'];
+        }
         
         // Hook into cron for automatic updates
-        add_action('acf_schema_mapper_update_definitions', array($this, 'update_definitions'));
+        add_action('acf_schema_mapper_update_definitions', array($this, 'cron_update_definitions'));
+    }
+
+    /**
+     * Cron callback: refresh definitions unless auto-update is turned off.
+     */
+    public function cron_update_definitions() {
+        $settings = get_option('acf_schema_mapper_settings', array());
+        if (isset($settings['auto_update_definitions']) && !$settings['auto_update_definitions']) {
+            return;
+        }
+        $this->update_definitions();
+    }
+
+    /**
+     * Log only when debug mode is on in the plugin settings.
+     * @param string $message
+     */
+    private function debug_log($message) {
+        $settings = get_option('acf_schema_mapper_settings', array());
+        if (!empty($settings['debug_mode'])) {
+            error_log('ACF Schema Mapper: ' . $message);
+        }
+    }
+
+    /**
+     * Path of the downloaded definitions copy. Kept in uploads so it survives
+     * plugin updates and never overwrites the bundled file.
+     * @return string
+     */
+    private function get_cached_file() {
+        $upload_dir = wp_upload_dir(null, false);
+        return trailingslashit($upload_dir['basedir']) . 'acf-schema-mapper/schema-org-definitions.json';
     }
     
     /**
@@ -115,11 +158,6 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
             foreach ($definitions['@graph'] as $item) {
                 $processed_count++;
                 
-                // Debug: Check what we're processing
-                if ($processed_count <= 5) {
-                    error_log('ACF Schema Mapper: Processing item ' . $processed_count . ': ' . json_encode($item));
-                }
-                
                 if (isset($item['@type']) && 
                     (in_array('rdfs:Class', (array)$item['@type']) || $item['@type'] === 'rdfs:Class')) {
                     $class_count++;
@@ -146,12 +184,12 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
                             
                             $label = $type_name; // Default fallback
                             if (isset($item['rdfs:label'])) {
-                                $label = is_array($item['rdfs:label']) ? $item['rdfs:label'][0] : $item['rdfs:label'];
+                                $label = $this->extract_value($item['rdfs:label']);
                             }
-                            
+
                             $description = '';
                             if (isset($item['rdfs:comment'])) {
-                                $description = is_array($item['rdfs:comment']) ? $item['rdfs:comment'][0] : $item['rdfs:comment'];
+                                $description = $this->extract_value($item['rdfs:comment']);
                             }
                             
                             $types[$type_name] = array(
@@ -166,7 +204,7 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
                 }
             }
             
-            error_log('ACF Schema Mapper: Parsing complete - Total: ' . $total_items . ', Classes: ' . $class_count . ', Schema.org: ' . $schema_org_count . ', Final types: ' . count($types));
+            $this->debug_log('Parsing complete - Total: ' . $total_items . ', Classes: ' . $class_count . ', Schema.org: ' . $schema_org_count . ', Final types: ' . count($types));
         }
         
         // Sort alphabetically
@@ -181,6 +219,40 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      * @return array
      */
     public function get_type_properties($type_name) {
+        if (isset($this->property_cache[$type_name])) {
+            return $this->property_cache[$type_name];
+        }
+
+        // The front end renders on every page view; scanning the whole schema.org
+        // graph each time is slow, so the result is cached per type.
+        $transient = 'acf_schema_mapper_props_' . md5($type_name . '|' . get_option('acf_schema_mapper_props_version', 1));
+        $properties = get_transient($transient);
+
+        if (!is_array($properties)) {
+            $properties = $this->compute_type_properties($type_name);
+            if (!empty($properties)) {
+                set_transient($transient, $properties, $this->cache_duration);
+            }
+        }
+
+        $this->property_cache[$type_name] = $properties;
+        return $properties;
+    }
+
+    /**
+     * Invalidate cached per-type properties (after definitions change).
+     */
+    public function flush_property_cache() {
+        $this->property_cache = array();
+        update_option('acf_schema_mapper_props_version', (int) get_option('acf_schema_mapper_props_version', 1) + 1, false);
+    }
+
+    /**
+     * Compute properties for a type (direct + inherited) from the definitions.
+     * @param string $type_name
+     * @return array
+     */
+    private function compute_type_properties($type_name) {
         $definitions = $this->get_definitions();
         $properties = array();
         
@@ -224,8 +296,8 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
                             
                             $properties[$property_name] = array(
                                 'name' => $property_name,
-                                'label' => isset($item['rdfs:label']) ? $item['rdfs:label'] : $property_name,
-                                'description' => isset($item['rdfs:comment']) ? $item['rdfs:comment'] : '',
+                                'label' => isset($item['rdfs:label']) ? $this->extract_value($item['rdfs:label']) : $property_name,
+                                'description' => isset($item['rdfs:comment']) ? $this->extract_value($item['rdfs:comment']) : '',
                                 'expected_types' => $this->get_expected_types($item),
                                 'url' => 'https://schema.org/' . $property_name
                             );
@@ -337,6 +409,7 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
         
         if ($definitions) {
             set_transient($this->cache_key, $definitions, $this->cache_duration);
+            $this->flush_property_cache();
             
             // Also save as fallback file
             $this->save_fallback_definitions($definitions);
@@ -367,8 +440,8 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
         $body = wp_remote_retrieve_body($response);
         $definitions = json_decode($body, true);
         
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            error_log('ACF Schema Mapper: Invalid JSON from schema.org API');
+        if (json_last_error() !== JSON_ERROR_NONE || empty($definitions['@graph'])) {
+            error_log('ACF Schema Mapper: Invalid or empty JSON from schema.org API (HTTP ' . wp_remote_retrieve_response_code($response) . ')');
             return false;
         }
         
@@ -380,14 +453,15 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      * @return array|false
      */
     private function load_fallback_definitions() {
-        error_log('ACF Schema Mapper: Attempting to load fallback definitions from: ' . $this->fallback_file);
+        $file = file_exists($this->get_cached_file()) ? $this->get_cached_file() : $this->fallback_file;
+        $this->debug_log('Attempting to load fallback definitions from: ' . $file);
         
-        if (!file_exists($this->fallback_file)) {
-            error_log('ACF Schema Mapper: Fallback file not found at: ' . $this->fallback_file);
+        if (!file_exists($file)) {
+            error_log('ACF Schema Mapper: Fallback file not found at: ' . $file);
             return false;
         }
         
-        $content = file_get_contents($this->fallback_file);
+        $content = file_get_contents($file);
         if (false === $content) {
             error_log('ACF Schema Mapper: Could not read fallback file');
             return false;
@@ -400,7 +474,7 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
         }
         
         $type_count = isset($definitions['@graph']) ? count($definitions['@graph']) : 0;
-        error_log('ACF Schema Mapper: Successfully loaded fallback definitions with ' . $type_count . ' items');
+        $this->debug_log('Successfully loaded fallback definitions with ' . $type_count . ' items');
         
         return $definitions;
     }
@@ -410,13 +484,14 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      * @param array $definitions
      */
     private function save_fallback_definitions($definitions) {
-        $data_dir = dirname($this->fallback_file);
+        $file = $this->get_cached_file();
+        $data_dir = dirname($file);
         
         if (!file_exists($data_dir)) {
             wp_mkdir_p($data_dir);
         }
         
-        file_put_contents($this->fallback_file, wp_json_encode($definitions, JSON_PRETTY_PRINT));
+        file_put_contents($file, wp_json_encode($definitions));
     }
     
     /**
@@ -488,13 +563,13 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
         $hierarchy = $this->get_type_hierarchy($type_name);
         
         // Debug logging
-        error_log('ACF Schema Mapper: Getting inherited properties for ' . $type_name);
-        error_log('ACF Schema Mapper: Full hierarchy: ' . implode(' -> ', $hierarchy));
+        $this->debug_log('Getting inherited properties for ' . $type_name);
+        $this->debug_log('Full hierarchy: ' . implode(' -> ', $hierarchy));
         
         // Remove the current type (first item) to only get parent types
         array_shift($hierarchy);
         
-        error_log('ACF Schema Mapper: Parent types to check: ' . implode(', ', $hierarchy));
+        $this->debug_log('Parent types to check: ' . implode(', ', $hierarchy));
         
         // Get properties from each parent type
         foreach ($hierarchy as $parent_type) {
@@ -505,12 +580,12 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
             
             // Get direct properties for this parent type (not recursive to avoid infinite loop)
             $parent_properties = $this->get_direct_type_properties($parent_type);
-            error_log('ACF Schema Mapper: Found ' . count($parent_properties) . ' properties for ' . $parent_type);
+            $this->debug_log('Found ' . count($parent_properties) . ' properties for ' . $parent_type);
             
             $properties = array_merge($properties, $parent_properties);
         }
         
-        error_log('ACF Schema Mapper: Total inherited properties: ' . count($properties));
+        $this->debug_log('Total inherited properties: ' . count($properties));
         
         return $properties;
     }
@@ -564,8 +639,8 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
                             
                             $properties[$property_name] = array(
                                 'name' => $property_name,
-                                'label' => isset($item['rdfs:label']) ? $item['rdfs:label'] : $property_name,
-                                'description' => isset($item['rdfs:comment']) ? $item['rdfs:comment'] : '',
+                                'label' => isset($item['rdfs:label']) ? $this->extract_value($item['rdfs:label']) : $property_name,
+                                'description' => isset($item['rdfs:comment']) ? $this->extract_value($item['rdfs:comment']) : '',
                                 'expected_types' => $this->get_expected_types($item),
                                 'url' => 'https://schema.org/' . $property_name
                             );
@@ -610,5 +685,34 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
         }
         
         return $types;
+    }
+
+    /**
+     * Extract a scalar value from a Schema.org JSON-LD field.
+     *
+     * Fields can be a plain string, an associative array with @value,
+     * or an indexed array of either form.
+     *
+     * @param mixed $value The raw field value.
+     * @return string
+     */
+    private function extract_value($value) {
+        if (is_string($value)) {
+            return $value;
+        }
+
+        if (is_array($value)) {
+            // Associative array like {"@language": "en", "@value": "Thing"}
+            if (isset($value['@value'])) {
+                return $value['@value'];
+            }
+
+            // Indexed array – take the first element and recurse
+            if (isset($value[0])) {
+                return $this->extract_value($value[0]);
+            }
+        }
+
+        return is_scalar($value) ? (string) $value : '';
     }
 }
