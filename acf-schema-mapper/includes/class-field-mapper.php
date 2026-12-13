@@ -61,21 +61,30 @@ class ACF_Schema_Mapper_Field_Mapper {
         $mapped_data = array();
         
         foreach ($field_mappings as $field_key => $mapping_config) {
-            $field_value = get_field($field_key, $post_id);
+            $field_value = $this->get_field_value($field_key, $mapping_config['field_type'] ?? '', $post_id);
             $use_fallback = false;
             
             // Check if primary field is empty and fallback is available
-            if (($field_value === false || $field_value === null || $field_value === '') && 
+            if (($field_value === false || $field_value === null || $field_value === '' || $field_value === array()) &&
                 !empty($mapping_config['fallback_field'])) {
-                $field_value = get_field($mapping_config['fallback_field'], $post_id);
+                $fallback_type = $this->get_acf_field_type($mapping_config['fallback_field'], $post_id);
+                $field_value = $this->get_field_value($mapping_config['fallback_field'], $fallback_type, $post_id);
                 $use_fallback = true;
             }
             
             if ($field_value !== false && $field_value !== null && $field_value !== '') {
-                // Use fallback field config if we're using fallback, otherwise use original config
-                $transform_config = $use_fallback && !empty($mapping_config['fallback_transform']) 
-                    ? array_merge($mapping_config, $mapping_config['fallback_transform'])
-                    : $mapping_config;
+                $transform_config = $mapping_config;
+
+                if ($use_fallback) {
+                    // Transform the fallback with its own field type (e.g. a text name list
+                    // standing in for a people taxonomy), not the primary field's type
+                    if (!empty($fallback_type)) {
+                        $transform_config['field_type'] = $fallback_type;
+                    }
+                    if (!empty($mapping_config['fallback_transform'])) {
+                        $transform_config = array_merge($transform_config, $mapping_config['fallback_transform']);
+                    }
+                }
                 
                 $mapped_value = $this->transform_field_value(
                     $field_value,
@@ -100,6 +109,129 @@ class ACF_Schema_Mapper_Field_Mapper {
     }
     
     /**
+     * Get a field value. Date fields are read unformatted (Ymd / Y-m-d H:i:s)
+     * so they don't depend on the field's display format (ACF's default d/m/Y
+     * isn't parseable by strtotime).
+     * @param string $field_key
+     * @param string $field_type
+     * @param int $post_id
+     * @return mixed
+     */
+    private function get_field_value($field_key, $field_type, $post_id) {
+        $raw = in_array($field_type, array('date_picker', 'date_time_picker', 'datetime_picker', 'time_picker'), true);
+        return get_field($field_key, $post_id, !$raw);
+    }
+
+    /**
+     * Look up an ACF field's type by key or name.
+     * @param string $field_key
+     * @param int $post_id
+     * @return string
+     */
+    private function get_acf_field_type($field_key, $post_id) {
+        if (!function_exists('get_field_object')) {
+            return '';
+        }
+        $field = get_field_object($field_key, $post_id, false, false);
+        return (is_array($field) && !empty($field['type'])) ? $field['type'] : '';
+    }
+
+    /**
+     * Normalize transform options. The admin UI saves {type, options: {...}};
+     * the transformers read options (return_format, format...) at the top level.
+     * @param mixed $transform
+     * @return array
+     */
+    private function normalize_transform_options($transform) {
+        if (!is_array($transform)) {
+            return array();
+        }
+        if (isset($transform['options']) && is_array($transform['options'])) {
+            $options = $transform['options'];
+            unset($transform['options']);
+            $transform = array_merge($transform, $options);
+        }
+        return $transform;
+    }
+
+    /**
+     * Parse a date value into a DateTimeImmutable in the site's timezone.
+     * @param mixed $value
+     * @return DateTimeImmutable|null
+     */
+    private function parse_date($value) {
+        if ($value instanceof DateTimeImmutable) {
+            return $value;
+        }
+        if ($value instanceof DateTime) {
+            return DateTimeImmutable::createFromMutable($value); // PHP 7.4-safe
+        }
+        if (!is_scalar($value) || $value === '' || $value === false) {
+            return null;
+        }
+
+        $tz = wp_timezone();
+        $value = (string) $value;
+
+        // ACF date_picker raw value
+        if (preg_match('/^\d{8}$/', $value)) {
+            $date = DateTimeImmutable::createFromFormat('!Ymd', $value, $tz);
+            return $date ?: null;
+        }
+
+        // Unix timestamp
+        if (ctype_digit($value)) {
+            return (new DateTimeImmutable('@' . $value))->setTimezone($tz);
+        }
+
+        try {
+            return new DateTimeImmutable($value, $tz);
+        } catch (Exception $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Turn a text publication date into an ISO 8601 partial date, keeping only
+     * the precision it actually has: "1982" -> "1982", "October 1986" -> "1986-10",
+     * "May/June 1986" or "September & October 1984" -> first month of the range.
+     * @param mixed $value
+     * @return string|null Null when the value isn't a year or month-year text.
+     */
+    private function normalize_partial_date($value) {
+        if (!is_string($value)) {
+            return null;
+        }
+        $value = trim(html_entity_decode(wp_strip_all_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+        if (preg_match('/^\d{4}$/', $value)) {
+            return $value;
+        }
+        if (preg_match('/^\d{4}-\d{2}$/', $value)) {
+            return $value;
+        }
+
+        $months = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+        if (preg_match('/^(' . $months . ')\.?(?:\s*(?:[-\/&]|and)\s*(?:' . $months . ')\.?)?,?\s+(\d{4})$/i', $value, $m)) {
+            $month = date_parse($m[1] . ' 1 2000')['month'];
+            if ($month) {
+                return sprintf('%04d-%02d', $m[2], $month);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether a value is a date with no time part (Ymd or Y-m-d).
+     * @param mixed $value
+     * @return bool
+     */
+    private function is_date_only($value) {
+        return is_string($value) && preg_match('/^\d{4}-?\d{2}-?\d{2}$/', $value);
+    }
+
+    /**
      * Transform ACF field value to schema.org format
      * @param mixed $value
      * @param array $mapping_config
@@ -109,18 +241,25 @@ class ACF_Schema_Mapper_Field_Mapper {
     public function transform_field_value($value, $mapping_config, $post_id = null) {
         $field_type = $mapping_config['field_type'] ?? '';
         $property = $mapping_config['property'] ?? '';
-        $transform_options = $mapping_config['transform'] ?? array();
+        $transform_options = $this->normalize_transform_options($mapping_config['transform'] ?? array());
         
         // Apply field type transformations
-        $transformed_value = $this->transform_by_field_type($value, $field_type, $transform_options, $post_id);
+        if ($field_type === 'taxonomy' && in_array($property, array('author', 'creator', 'contributor', 'editor'), true)) {
+            // People taxonomies (e.g. indiv) become Person objects, not bare name strings
+            $transformed_value = $this->transform_taxonomy_people($value);
+        } elseif (in_array($field_type, array('text', 'textarea'), true) && in_array($property, array('author', 'creator', 'contributor', 'editor'), true) && is_string($value)) {
+            // Printed name list ("A Smith; B Jones"), e.g. the fallback when the people field is empty
+            $transformed_value = $this->transform_text_people($value);
+        } else {
+            $transformed_value = $this->transform_by_field_type($value, $field_type, $transform_options, $post_id);
+        }
         
         // Apply property-specific transformations
         $transformed_value = $this->transform_by_property($transformed_value, $property, $transform_options);
         
-        // Apply custom transformations
-        if (isset($transform_options['custom_callback']) && is_callable($transform_options['custom_callback'])) {
-            $transformed_value = call_user_func($transform_options['custom_callback'], $transformed_value, $post_id);
-        }
+        // Custom transformations come from code, never from saved settings
+        // (a stored callback name would let a settings edit call any PHP function)
+        $transformed_value = apply_filters('acf_schema_mapper_transform_value', $transformed_value, $mapping_config, $post_id);
         
         return $transformed_value;
     }
@@ -156,6 +295,7 @@ class ACF_Schema_Mapper_Field_Mapper {
                 return $this->transform_time_field($value);
                 
             case 'datetime_picker':
+            case 'date_time_picker':
                 return $this->transform_datetime_field($value);
                 
             case 'image':
@@ -287,23 +427,13 @@ class ACF_Schema_Mapper_Field_Mapper {
      * @return string|null
      */
     private function transform_date_field($value, $options) {
-        if (empty($value)) {
-            return null;
-        }
-        
-        // Handle different date formats
-        if (is_numeric($value)) {
-            $timestamp = $value;
-        } else {
-            $timestamp = strtotime($value);
-        }
-        
-        if ($timestamp === false) {
+        $date = $this->parse_date($value);
+        if (!$date) {
             return null;
         }
         
         $format = $options['format'] ?? 'Y-m-d';
-        return date($format, $timestamp);
+        return $date->format($format);
     }
     
     /**
@@ -330,17 +460,9 @@ class ACF_Schema_Mapper_Field_Mapper {
      * @return string|null
      */
     private function transform_datetime_field($value) {
-        if (empty($value)) {
-            return null;
-        }
+        $date = $this->parse_date($value);
         
-        $timestamp = is_numeric($value) ? $value : strtotime($value);
-        
-        if ($timestamp === false) {
-            return null;
-        }
-        
-        return date('c', $timestamp); // ISO 8601 format
+        return $date ? $date->format('c') : null; // ISO 8601 with the site's offset
     }
     
     /**
@@ -590,6 +712,73 @@ class ACF_Schema_Mapper_Field_Mapper {
     }
     
     /**
+     * Transform a people taxonomy (e.g. indiv) into Person objects
+     * @param mixed $value Term IDs or WP_Term objects
+     * @return array|null
+     */
+    private function transform_taxonomy_people($value) {
+        if (empty($value)) {
+            return null;
+        }
+
+        $people = array();
+        foreach ((is_array($value) ? $value : array($value)) as $term) {
+            $term_obj = is_object($term) ? $term : get_term($term);
+            if (!$term_obj || is_wp_error($term_obj)) {
+                continue;
+            }
+            $person = array('@type' => 'Person', 'name' => $term_obj->name);
+            $link = get_term_link($term_obj);
+            if (!is_wp_error($link)) {
+                $person['url'] = $link;
+            }
+            $people[] = $person;
+        }
+
+        if (empty($people)) {
+            return null;
+        }
+
+        return count($people) === 1 ? $people[0] : $people;
+    }
+
+    /**
+     * Transform a printed name list ("A Smith; B Jones", "A Smith, B Jones and C Lee")
+     * into Person objects. Commas split only when every piece looks like a full name,
+     * so "Smith, John" stays one person.
+     * @param string $value
+     * @return array|null
+     */
+    private function transform_text_people($value) {
+        $text = html_entity_decode(wp_strip_all_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $names = array();
+        foreach (preg_split('/\s*(?:;|&|\band\b)\s*/i', $text) as $chunk) {
+            $parts = array_map('trim', explode(',', $chunk));
+            $all_full_names = count($parts) > 1;
+            foreach ($parts as $part) {
+                if (count(preg_split('/\s+/', $part, -1, PREG_SPLIT_NO_EMPTY)) < 2) {
+                    $all_full_names = false;
+                    break;
+                }
+            }
+            $names = array_merge($names, $all_full_names ? $parts : array($chunk));
+        }
+        $people = array();
+        foreach ($names as $name) {
+            $name = trim($name);
+            if ($name !== '') {
+                $people[] = array('@type' => 'Person', 'name' => $name);
+            }
+        }
+
+        if (empty($people)) {
+            return null;
+        }
+
+        return count($people) === 1 ? $people[0] : $people;
+    }
+
+    /**
      * Transform taxonomy field
      * @param mixed $value
      * @param array $options
@@ -665,7 +854,7 @@ class ACF_Schema_Mapper_Field_Mapper {
             $person_data = array(
                 '@type' => 'Person',
                 'name' => $user_obj->display_name,
-                'email' => $user_obj->user_email,
+                // user_email deliberately omitted: this output is public
                 'url' => $user_obj->user_url ?: null
             );
             
@@ -835,10 +1024,20 @@ class ACF_Schema_Mapper_Field_Mapper {
         switch ($property) {
             case 'url':
             case 'sameAs':
-                return $this->transform_url_field($value);
+                if (is_array($value)) {
+                    // Multiple URLs (sameAs) or an already-built object: clean each string
+                    if ($this->is_list($value)) {
+                        $urls = array_values(array_filter(array_map(function($item) {
+                            return is_string($item) ? $this->transform_url_field($item) : $item;
+                        }, $value)));
+                        return !empty($urls) ? $urls : null;
+                    }
+                    return $value;
+                }
+                return is_string($value) ? $this->transform_url_field($value) : $value;
                 
             case 'email':
-                return $this->transform_email_field($value);
+                return is_string($value) ? $this->transform_email_field($value) : $value;
                 
             case 'price':
                 if (is_numeric($value)) {
@@ -857,7 +1056,15 @@ class ACF_Schema_Mapper_Field_Mapper {
             case 'dateModified':
             case 'startDate':
             case 'endDate':
-                return $this->transform_date_field($value, array('format' => 'c'));
+                $partial = $this->normalize_partial_date($value);
+                if ($partial !== null) {
+                    return $partial;
+                }
+                if ($this->is_date_only($value)) {
+                    // Keep date-only values as dates rather than inventing midnight
+                    return $this->transform_date_field($value, array('format' => 'Y-m-d'));
+                }
+                return $this->transform_date_field($value, array('format' => $options['format'] ?? 'c'));
                 
             case 'keywords':
                 if (is_array($value)) {
@@ -869,6 +1076,15 @@ class ACF_Schema_Mapper_Field_Mapper {
         return $value;
     }
     
+    /**
+     * Whether an array is a sequential list.
+     * @param array $value
+     * @return bool
+     */
+    private function is_list($value) {
+        return array_keys($value) === range(0, count($value) - 1);
+    }
+
     /**
      * Set nested property value
      * @param array &$data

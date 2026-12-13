@@ -346,6 +346,7 @@ class ACF_Schema_Mapper_Schema_Definition_Manager {
      */
     public function clear_cache() {
         delete_transient('acf_schema_mapper_definitions');
+        delete_transient('acf_schema_mapper_types');
         delete_option('acf_schema_mapper_last_update');
     }
 }

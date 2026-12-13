@@ -754,7 +754,9 @@
         
         getTransformOptions: function(fieldType, existingMapping) {
             var options = '';
-            var selectedTransform = existingMapping ? (existingMapping.transform || 'default') : 'default';
+            var savedTransform = existingMapping ? existingMapping.transform : null;
+            // Saved transforms are objects ({type: 'image_object', ...}); older ones may be strings
+            var selectedTransform = (savedTransform && typeof savedTransform === 'object') ? (savedTransform.type || 'default') : (savedTransform || 'default');
             
             switch (fieldType) {
                 case 'image':

@@ -93,7 +93,7 @@ class ACF_Schema_Mapper_Schema_Renderer {
             // Validate if requested
             if ($options['validate']) {
                 $validation = $schema->validate();
-                if (!$validation['valid'] && !empty($validation['errors'])) {
+                if (!$validation['valid'] && !empty($validation['errors']) && defined('WP_DEBUG') && WP_DEBUG) {
                     // Log validation errors but continue rendering
                     error_log('ACF Schema Mapper: Validation errors for ' . $schema->get_type() . ': ' . implode(', ', $validation['errors']));
                 }
@@ -143,7 +143,7 @@ class ACF_Schema_Mapper_Schema_Renderer {
         );
         
         // Add @id if present in options
-        $schema_options = $schema->get_options ? $schema->get_options() : array();
+        $schema_options = method_exists($schema, 'get_options') ? $schema->get_options() : array();
         if (isset($schema_options['@id'])) {
             $rendered['@id'] = $schema_options['@id'];
         }
@@ -200,7 +200,7 @@ class ACF_Schema_Mapper_Schema_Renderer {
                 return $this->render_single_schema($value, $options);
             } else {
                 // Return just an @id reference if the object has one
-                $value_options = $value->get_options ? $value->get_options() : array();
+                $value_options = method_exists($value, 'get_options') ? $value->get_options() : array();
                 if (isset($value_options['@id'])) {
                     return array('@id' => $value_options['@id']);
                 }
@@ -250,7 +250,12 @@ class ACF_Schema_Mapper_Schema_Renderer {
         // Render other properties
         foreach ($value as $key => $val) {
             if (!in_array($key, array('@type', '@id')) && !$this->is_empty_value($val)) {
-                $rendered[$key] = $this->format_primitive_value($val, $key, array());
+                // Recurse so nested objects/lists (publisher.logo, repeater rows) are
+                // rendered and their strings entity-decoded too
+                $rendered_val = $this->render_property_value($key, $val, array(), $options);
+                if ($rendered_val !== null) {
+                    $rendered[$key] = $rendered_val;
+                }
             }
         }
         
@@ -265,36 +270,38 @@ class ACF_Schema_Mapper_Schema_Renderer {
      * @return mixed
      */
     private function format_primitive_value($value, $property, $properties) {
+        // JSON-LD is not HTML: decode entities from titles, term names and excerpts
+        // (&amp; -> &, &hellip; -> …). Output is encoded with JSON_HEX_TAG, so a
+        // decoded "<" can't close the script element.
+        if (is_string($value) && strpos($value, '&') !== false) {
+            $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
         // Get expected types for this property
         $expected_types = isset($properties[$property]['expected_types']) ? 
             $properties[$property]['expected_types'] : array();
         
+        // Dates: handle Date/DateTime once. Properties like datePublished accept
+        // both; applying each in turn truncated every value to midnight UTC.
+        $accepts_date = in_array('Date', $expected_types, true);
+        $accepts_datetime = in_array('DateTime', $expected_types, true);
+        if ($accepts_date || $accepts_datetime) {
+            $value = $this->format_date_value($value, $accepts_date, $accepts_datetime);
+            $expected_types = array_diff($expected_types, array('Date', 'DateTime'));
+        }
+
         // Handle specific types
         foreach ($expected_types as $type) {
             switch ($type) {
                 case 'URL':
+                    // Text|URL properties (e.g. keywords) keep plain text: don't force a scheme
+                    if (in_array('Text', $expected_types, true)) {
+                        break;
+                    }
                     if (is_string($value) && !filter_var($value, FILTER_VALIDATE_URL)) {
                         // Try to make it a valid URL
                         if (!preg_match('/^https?:\/\//', $value)) {
                             $value = 'https://' . ltrim($value, '/');
-                        }
-                    }
-                    break;
-                    
-                case 'Date':
-                    if (is_string($value) || is_numeric($value)) {
-                        $timestamp = is_numeric($value) ? $value : strtotime($value);
-                        if ($timestamp !== false) {
-                            $value = date('Y-m-d', $timestamp);
-                        }
-                    }
-                    break;
-                    
-                case 'DateTime':
-                    if (is_string($value) || is_numeric($value)) {
-                        $timestamp = is_numeric($value) ? $value : strtotime($value);
-                        if ($timestamp !== false) {
-                            $value = date('c', $timestamp); // ISO 8601 format
                         }
                     }
                     break;
@@ -344,6 +351,42 @@ class ACF_Schema_Mapper_Schema_Renderer {
         return $value;
     }
     
+    /**
+     * Format a Date/DateTime value. Date-only input stays a date; anything with a
+     * time keeps it, with the site's UTC offset (already-ISO strings pass through).
+     * @param mixed $value
+     * @param bool $accepts_date
+     * @param bool $accepts_datetime
+     * @return mixed
+     */
+    private function format_date_value($value, $accepts_date, $accepts_datetime) {
+        if (!is_string($value) && !is_int($value)) {
+            return $value;
+        }
+
+        $string = (string) $value;
+        $date_only = (bool) preg_match('/^\d{4}(-\d{2}){0,2}$/', $string); // YYYY, YYYY-MM or YYYY-MM-DD
+
+        if ($date_only && $accepts_date) {
+            return $string;
+        }
+
+        // Already ISO 8601 with an offset: leave as is when a DateTime is allowed
+        if ($accepts_datetime && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/', $string)) {
+            return $string;
+        }
+
+        try {
+            $date = ctype_digit($string)
+                ? (new DateTimeImmutable('@' . $string))->setTimezone(wp_timezone())
+                : new DateTimeImmutable($string, wp_timezone());
+        } catch (Exception $e) {
+            return null; // not a date: leave the property out rather than emit invalid text
+        }
+
+        return $accepts_datetime ? $date->format('c') : $date->format('Y-m-d');
+    }
+
     /**
      * Validate rendered schema against Google requirements
      * @param array $schema

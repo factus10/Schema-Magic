@@ -660,17 +660,9 @@ class ACF_Schema_Mapper_Admin_Interface {
         
         $post_type = sanitize_text_field($_POST['post_type']);
         $schema_type = sanitize_text_field($_POST['schema_type']);
-        $field_mappings = $_POST['field_mappings'] ?? array();
+        $field_mappings = wp_unslash($_POST['field_mappings'] ?? array());
         
-        // Sanitize field mappings
-        $sanitized_mappings = array();
-        foreach ($field_mappings as $field_key => $mapping) {
-            $sanitized_mappings[sanitize_text_field($field_key)] = array(
-                'property' => sanitize_text_field($mapping['property']),
-                'field_type' => sanitize_text_field($mapping['field_type']),
-                'transform' => $mapping['transform'] ?? array()
-            );
-        }
+        $sanitized_mappings = $this->sanitize_field_mappings($field_mappings);
         
         // Get existing mappings
         $mappings = get_option('acf_schema_mapper_mappings', array());
@@ -692,6 +684,94 @@ class ACF_Schema_Mapper_Admin_Interface {
     }
     
     /**
+     * Sanitize field mappings posted from the mapping UI.
+     *
+     * @param mixed $field_mappings
+     * @return array
+     */
+    private function sanitize_field_mappings($field_mappings) {
+        $sanitized_mappings = array();
+
+        if (!is_array($field_mappings)) {
+            return $sanitized_mappings;
+        }
+
+        foreach ($field_mappings as $field_key => $mapping) {
+            if (!is_array($mapping) || empty($mapping['property'])) {
+                continue;
+            }
+
+            $sanitized = array(
+                'property' => sanitize_text_field($mapping['property']),
+                'field_type' => sanitize_text_field($mapping['field_type'] ?? ''),
+                'transform' => $this->sanitize_transform($mapping['transform'] ?? array())
+            );
+
+            if (!empty($mapping['fallback_field'])) {
+                $sanitized['fallback_field'] = sanitize_text_field($mapping['fallback_field']);
+            }
+
+            $sanitized_mappings[sanitize_text_field($field_key)] = $sanitized;
+        }
+
+        return $sanitized_mappings;
+    }
+
+    /**
+     * Sanitize a transform config.
+     *
+     * The UI posts {type, options: {...}}; the field mapper reads options such as
+     * return_format and format at the top level, so they are flattened here.
+     * custom_callback is never accepted from a request: it would let anyone who can
+     * save a mapping call an arbitrary PHP function.
+     *
+     * @param mixed $transform
+     * @return array
+     */
+    private function sanitize_transform($transform) {
+        if (!is_array($transform)) {
+            return array();
+        }
+
+        $flat = array();
+        if (isset($transform['options']) && is_array($transform['options'])) {
+            $flat = $transform['options'];
+        }
+        unset($transform['options']);
+        $flat = array_merge($transform, $flat);
+
+        return $this->sanitize_transform_values($flat);
+    }
+
+    /**
+     * Recursively sanitize transform values, dropping callbacks.
+     *
+     * @param array $values
+     * @return array
+     */
+    private function sanitize_transform_values($values) {
+        $clean = array();
+        foreach ($values as $key => $value) {
+            if ($key === 'custom_callback') {
+                continue;
+            }
+            $key = is_int($key) ? $key : sanitize_text_field($key);
+            if (is_array($value)) {
+                $clean[$key] = $this->sanitize_transform_values($value);
+            } elseif (is_bool($value) || is_int($value) || is_float($value)) {
+                $clean[$key] = $value;
+            } elseif ($value === 'true' || $value === 'false') {
+                $clean[$key] = $value === 'true';
+            } elseif (is_numeric($value)) {
+                $clean[$key] = $value + 0;
+            } else {
+                $clean[$key] = sanitize_text_field((string) $value);
+            }
+        }
+        return $clean;
+    }
+    
+    /**
      * AJAX: Get schema preview
      */
     public function ajax_get_schema_preview() {
@@ -703,7 +783,7 @@ class ACF_Schema_Mapper_Admin_Interface {
         
         $post_id = intval($_POST['post_id']);
         $schema_type = sanitize_text_field($_POST['schema_type']);
-        $field_mappings = $_POST['field_mappings'] ?? array();
+        $field_mappings = $this->sanitize_field_mappings(wp_unslash($_POST['field_mappings'] ?? array()));
         
         $preview = $this->schema_generator->get_schema_preview($post_id, $schema_type, $field_mappings);
         
@@ -903,6 +983,7 @@ class ACF_Schema_Mapper_Admin_Interface {
         
         // Clear all related caches
         delete_transient('acf_schema_mapper_definitions');
+        delete_transient('acf_schema_mapper_types');
         delete_transient('acf_schema_mapper_discovered_cpts');
         
         // Force reload definitions
