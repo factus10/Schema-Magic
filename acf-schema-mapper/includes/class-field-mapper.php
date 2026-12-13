@@ -192,6 +192,37 @@ class ACF_Schema_Mapper_Field_Mapper {
     }
 
     /**
+     * Turn a text publication date into an ISO 8601 partial date, keeping only
+     * the precision it actually has: "1982" -> "1982", "October 1986" -> "1986-10",
+     * "May/June 1986" or "September & October 1984" -> first month of the range.
+     * @param mixed $value
+     * @return string|null Null when the value isn't a year or month-year text.
+     */
+    private function normalize_partial_date($value) {
+        if (!is_string($value)) {
+            return null;
+        }
+        $value = trim(html_entity_decode(wp_strip_all_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+        if (preg_match('/^\d{4}$/', $value)) {
+            return $value;
+        }
+        if (preg_match('/^\d{4}-\d{2}$/', $value)) {
+            return $value;
+        }
+
+        $months = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+        if (preg_match('/^(' . $months . ')\.?(?:\s*(?:[-\/&]|and)\s*(?:' . $months . ')\.?)?,?\s+(\d{4})$/i', $value, $m)) {
+            $month = date_parse($m[1] . ' 1 2000')['month'];
+            if ($month) {
+                return sprintf('%04d-%02d', $m[2], $month);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether a value is a date with no time part (Ymd or Y-m-d).
      * @param mixed $value
      * @return bool
@@ -1025,6 +1056,10 @@ class ACF_Schema_Mapper_Field_Mapper {
             case 'dateModified':
             case 'startDate':
             case 'endDate':
+                $partial = $this->normalize_partial_date($value);
+                if ($partial !== null) {
+                    return $partial;
+                }
                 if ($this->is_date_only($value)) {
                     // Keep date-only values as dates rather than inventing midnight
                     return $this->transform_date_field($value, array('format' => 'Y-m-d'));

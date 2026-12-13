@@ -365,7 +365,7 @@ class ACF_Schema_Mapper_Schema_Renderer {
         }
 
         $string = (string) $value;
-        $date_only = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $string);
+        $date_only = (bool) preg_match('/^\d{4}(-\d{2}){0,2}$/', $string); // YYYY, YYYY-MM or YYYY-MM-DD
 
         if ($date_only && $accepts_date) {
             return $string;
@@ -381,7 +381,7 @@ class ACF_Schema_Mapper_Schema_Renderer {
                 ? (new DateTimeImmutable('@' . $string))->setTimezone(wp_timezone())
                 : new DateTimeImmutable($string, wp_timezone());
         } catch (Exception $e) {
-            return $value;
+            return null; // not a date: leave the property out rather than emit invalid text
         }
 
         return $accepts_datetime ? $date->format('c') : $date->format('Y-m-d');

@@ -983,6 +983,7 @@ class ACF_Schema_Mapper_Admin_Interface {
         
         // Clear all related caches
         delete_transient('acf_schema_mapper_definitions');
+        delete_transient('acf_schema_mapper_types');
         delete_transient('acf_schema_mapper_discovered_cpts');
         
         // Force reload definitions

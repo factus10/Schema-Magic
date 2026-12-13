@@ -48,6 +48,18 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      * @var array
      */
     private $property_cache = array();
+
+    /**
+     * Transient holding the parsed type list (rebuilt when definitions change)
+     * @var string
+     */
+    private $types_cache_key = 'acf_schema_mapper_types';
+
+    /**
+     * In-request cache of the parsed type list
+     * @var array|null
+     */
+    private $types_memo = null;
     
     /**
      * Get instance
@@ -132,6 +144,7 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
             if ($definitions) {
                 // Cache for future use
                 set_transient($this->cache_key, $definitions, $this->cache_duration);
+                $this->flush_property_cache();
             } else {
                 // Log the issue for debugging
                 error_log('ACF Schema Mapper: Unable to load schema definitions from API or fallback file');
@@ -146,6 +159,15 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      * @return array
      */
     public function get_all_types() {
+        if (null !== $this->types_memo) {
+            return $this->types_memo;
+        }
+        $cached = get_transient($this->types_cache_key);
+        if (is_array($cached) && !empty($cached)) {
+            $this->types_memo = $cached;
+            return $cached;
+        }
+
         $definitions = $this->get_definitions();
         $types = array();
         
@@ -209,7 +231,11 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
         
         // Sort alphabetically
         ksort($types);
-        
+
+        $this->types_memo = $types;
+        if (!empty($types)) {
+            set_transient($this->types_cache_key, $types, $this->cache_duration);
+        }
         return $types;
     }
     
@@ -244,6 +270,8 @@ class ACF_Schema_Mapper_Schema_Org_Discoverer {
      */
     public function flush_property_cache() {
         $this->property_cache = array();
+        $this->types_memo = null;
+        delete_transient($this->types_cache_key);
         update_option('acf_schema_mapper_props_version', (int) get_option('acf_schema_mapper_props_version', 1) + 1, false);
     }
 

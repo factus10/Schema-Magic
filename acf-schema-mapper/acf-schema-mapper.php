@@ -3,7 +3,7 @@
  * Plugin Name: Schema Magic
  * Plugin URI: https://github.com/factus10/Schema-Magic
  * Description: Automatically adds schema.org structured data to custom post types using Advanced Custom Fields (ACF) field mappings, with dynamic discovery of both CPTs and schema.org types.
- * Version: 1.0.0
+ * Version: 1.0.2
  * Author: David Anderson
  * Author URI: https://github.com/factus10
  * License: GPL-3.0
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('ACF_SCHEMA_MAPPER_VERSION', '1.0.0');
+define('ACF_SCHEMA_MAPPER_VERSION', '1.0.2');
 define('ACF_SCHEMA_MAPPER_PLUGIN_FILE', __FILE__);
 define('ACF_SCHEMA_MAPPER_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('ACF_SCHEMA_MAPPER_PLUGIN_URL', plugin_dir_url(__FILE__));
